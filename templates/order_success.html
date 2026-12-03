@@ -1,24 +1,88 @@
 {% extends "base.html" %}
 
+{% block title %}Order placed · B2B Order App{% endblock %}
+{% block body_class %}success-page{% endblock %}
+
 {% block content %}
-<div class="success-card">
-    <div class="success-icon">✓</div>
-    <h1>Order Placed!</h1>
-    <p>Your order number is <strong>{{ order_number }}</strong>.</p>
-    {% if export_warning %}
-        <div class="warning-banner">Warning: {{ export_warning }} The order was saved locally.</div>
-    {% endif %}
-    {% if subtotal is defined %}
-        <div class="cart-totals">
-            <div class="cart-line"><span>Sub Total</span><span>{{ currency_symbol }} {{ '%.2f'|format(subtotal) }}</span></div>
-            <div class="cart-line"><span>VAT ({{ (vat_rate * 100)|round(1) }}%)</span><span>{{ currency_symbol }} {{ '%.2f'|format(vat_amount) }}</span></div>
-            <div class="cart-line total"><span>Total</span><span>{{ currency_symbol }} {{ '%.2f'|format(total_amount) }}</span></div>
+{% set total_text = currency_symbol ~ ' ' ~ (total_amount|money) if total_amount is defined else '' %}
+{% set buyer = customer_name if customer_name is defined else '' %}
+{% set share_text = 'Order ' ~ order_number ~ ' confirmed' ~ (' for ' ~ buyer if buyer else '') ~ (' — ' ~ item_count ~ ' item' ~ ('' if item_count == 1 else 's') if item_count is defined else '') ~ (', total ' ~ total_text if total_text else '') ~ '. Thank you!' %}
+
+<section class="success-wrap">
+    <div class="success-card">
+        <div class="success-icon" aria-hidden="true">{{ icon('check') }}</div>
+        <h1>Order placed</h1>
+        <p class="success-lead">
+            {% if buyer %}Sent to the warehouse for <strong>{{ buyer }}</strong>.{% else %}Sent to the warehouse.{% endif %}
+        </p>
+
+        <div class="order-number-box">
+            <div>
+                <span class="order-number-label">Order number</span>
+                <strong class="order-number" id="order-number">{{ order_number }}</strong>
+            </div>
+            <button type="button" class="button small secondary" id="copy-order-number" data-copy="{{ order_number }}">{{ icon('copy') }}<span>Copy</span></button>
         </div>
-    {% endif %}
-    <div class="share-actions">
-        <a class="button" href="{{ url_for('home') }}">New Order</a>
-        <a class="button secondary" target="_blank" rel="noopener" href="https://wa.me/?text=Order%20{{ order_number }}%20confirmed%20from%20B2B%20Order%20App">WhatsApp</a>
-        <a class="button secondary" href="mailto:?subject=Order%20{{ order_number }}%20Confirmation&body=Your%20order%20{{ order_number }}%20has%20been%20confirmed.">Email</a>
+
+        {% if export_warning %}
+            <div class="warning-banner">{{ icon('alert') }}<span>Warning: {{ export_warning }} The order was saved locally.</span></div>
+        {% endif %}
+
+        {% if subtotal is defined %}
+            <dl class="success-totals">
+                <div><dt>Subtotal</dt><dd>{{ currency_symbol }} {{ subtotal|money }}</dd></div>
+                <div><dt>VAT ({{ (vat_rate * 100)|round(1) }}%)</dt><dd>{{ currency_symbol }} {{ vat_amount|money }}</dd></div>
+                <div class="total"><dt>Total</dt><dd>{{ currency_symbol }} {{ total_amount|money }}</dd></div>
+            </dl>
+        {% endif %}
+
+        <div class="share-row">
+            <span class="share-label">Share confirmation</span>
+            <div class="share-actions">
+                <a class="button secondary small" target="_blank" rel="noopener" href="https://wa.me/?text={{ share_text|urlencode }}">{{ icon('message') }}WhatsApp</a>
+                <a class="button secondary small" href="mailto:?subject={{ ('Order ' ~ order_number ~ ' confirmation')|urlencode }}&body={{ share_text|urlencode }}">{{ icon('mail') }}Email</a>
+            </div>
+        </div>
+
+        <div class="success-actions">
+            <a class="button large" href="{{ url_for('customers_list') }}">{{ icon('plus') }}New order</a>
+            <a class="button large secondary" href="{{ url_for('orders_list') }}" id="view-orders-link" data-mobile-href="{{ url_for('orders_mobile') }}">{{ icon('receipt') }}View orders</a>
+        </div>
     </div>
-</div>
+</section>
+
+<script>
+    (function () {
+        {% if customer_id is defined %}
+        // The cart is now an order: forget the copy saved on this device.
+        try {
+            window.localStorage.removeItem('sales_cart_{{ customer_id }}');
+        } catch (error) {
+            /* storage unavailable */
+        }
+        {% endif %}
+
+        const ordersLink = document.getElementById('view-orders-link');
+        if (ordersLink && window.matchMedia('(max-width: 1023px)').matches) {
+            ordersLink.href = ordersLink.dataset.mobileHref;
+        }
+
+        const copyButton = document.getElementById('copy-order-number');
+        copyButton?.addEventListener('click', async () => {
+            const label = copyButton.querySelector('span');
+            try {
+                await navigator.clipboard.writeText(copyButton.dataset.copy);
+                label.textContent = 'Copied';
+            } catch (error) {
+                const range = document.createRange();
+                range.selectNodeContents(document.getElementById('order-number'));
+                const selection = window.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+                label.textContent = 'Selected';
+            }
+            setTimeout(() => { label.textContent = 'Copy'; }, 2000);
+        });
+    })();
+</script>
 {% endblock %}

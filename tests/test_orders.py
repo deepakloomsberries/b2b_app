@@ -60,6 +60,105 @@ def test_place_order_success_creates_order_and_audit_log(client, db):
         assert details["order_number"] == order["order_number"]
 
 
+def test_placing_order_clears_buyer_draft_and_cart(client, db):
+    login(client)
+    customer_id = _seed_customer_and_product(db, stock_qty=10)
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO drafts (customer_id, items_json, created_at, updated_at) "
+            "VALUES (?, ?, datetime('now'), datetime('now'))",
+            (customer_id, json.dumps([{"sku": "SKU-1", "qty": 2}])),
+        )
+        conn.commit()
+    response = post_with_csrf(
+        client,
+        "/place_order",
+        {
+            "customer_id": str(customer_id),
+            "items_json": json.dumps([{"sku": "SKU-1", "qty": 2}]),
+            "order_remarks": "",
+        },
+        get_path=f"/catalog/{customer_id}",
+    )
+    with db() as conn:
+        drafts = conn.execute(
+            "SELECT COUNT(*) FROM drafts WHERE customer_id = ?", (customer_id,)
+        ).fetchone()[0]
+    assert drafts == 0
+    # The success page also clears this buyer's cart saved on the device.
+    assert f"sales_cart_{customer_id}".encode() in response.data
+
+
+def test_saving_empty_cart_clears_buyer_draft(client, db):
+    login(client)
+    customer_id = _seed_customer_and_product(db, stock_qty=10)
+    post_with_csrf(
+        client,
+        "/save_draft",
+        {"customer_id": str(customer_id), "items_json": json.dumps([{"sku": "SKU-1", "qty": 3}])},
+        get_path=f"/catalog/{customer_id}",
+    )
+    with db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM drafts").fetchone()[0] == 1
+    response = post_with_csrf(
+        client,
+        "/save_draft",
+        {"customer_id": str(customer_id), "items_json": "[]"},
+        get_path=f"/catalog/{customer_id}",
+    )
+    assert response.status_code == 200
+    with db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM drafts").fetchone()[0] == 0
+
+
+def test_returning_from_review_with_empty_cart_removes_draft(client, db):
+    login(client)
+    customer_id = _seed_customer_and_product(db, stock_qty=10)
+    post_with_csrf(
+        client,
+        f"/catalog/{customer_id}/resume",
+        {"items_json": json.dumps([{"sku": "SKU-1", "qty": 2}])},
+        get_path=f"/catalog/{customer_id}",
+    )
+    with db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM drafts").fetchone()[0] == 1
+    post_with_csrf(
+        client,
+        f"/catalog/{customer_id}/resume",
+        {"items_json": json.dumps([{"sku": "SKU-1", "qty": 0}])},
+        get_path=f"/catalog/{customer_id}",
+    )
+    with db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM drafts").fetchone()[0] == 0
+
+
+def test_failed_order_keeps_buyer_draft(client, db):
+    login(client)
+    customer_id = _seed_customer_and_product(db, stock_qty=1)
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO drafts (customer_id, items_json, created_at, updated_at) "
+            "VALUES (?, ?, datetime('now'), datetime('now'))",
+            (customer_id, json.dumps([{"sku": "SKU-1", "qty": 5}])),
+        )
+        conn.commit()
+    post_with_csrf(
+        client,
+        "/place_order",
+        {
+            "customer_id": str(customer_id),
+            "items_json": json.dumps([{"sku": "SKU-1", "qty": 5}]),
+            "order_remarks": "",
+        },
+        get_path=f"/catalog/{customer_id}",
+    )
+    with db() as conn:
+        drafts = conn.execute(
+            "SELECT COUNT(*) FROM drafts WHERE customer_id = ?", (customer_id,)
+        ).fetchone()[0]
+    assert drafts == 1
+
+
 def test_duplicate_order_within_five_minutes_is_rejected(client, db):
     login(client)
     customer_id = _seed_customer_and_product(db, stock_qty=10)
@@ -167,7 +266,8 @@ def test_customers_list_shows_most_recent_order_total(client, db):
 
     response = client.get("/customers")
     html = response.data.decode()
-    snippet = html[html.find("WithOrders"):html.find("WithOrders") + 1500]
+    start = html.find("WithOrders")
+    snippet = html[start:html.find("</article>", start)]
     assert "2025" in snippet
     assert "value: SAR 60.00" in snippet
     assert "value: SAR 10.00" not in snippet

@@ -165,7 +165,7 @@ def test_plain_user_cannot_bulk_delete_products(client, db):
 def test_static_url_includes_cache_busting_version(client):
     login(client)
     html = client.get("/login").data.decode()
-    match = re.search(r'href="(/static/css/styles\.css\?v=\d+)"', html)
+    match = re.search(r'href="(/static/css/app\.css\?v=\d+)"', html)
     assert match is not None
     response = client.get(match.group(1))
     assert response.status_code == 200

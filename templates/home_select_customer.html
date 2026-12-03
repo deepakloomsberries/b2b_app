@@ -1,101 +1,160 @@
 {% extends "base.html" %}
+{% from "_macros.html" import page_header, empty_state with context %}
 
-{% block body_class %}mobile-ui home-page{% endblock %}
+{% block title %}Home · B2B Order App{% endblock %}
+{% block body_class %}home-page{% endblock %}
 
 {% block content %}
-<header class="app-header with-back">
-    <span class="back-button header-spacer" aria-hidden="true"></span>
-    <h1>Dashboard</h1>
-    <div class="header-actions">
-        <a class="icon-button" href="{{ url_for('logout') }}" aria-label="Log out">
-            ⎋
-        </a>
-    </div>
-</header>
+{% set first_name = ((session.get('user') or {}).get('name') or 'there').split(' ')[0] %}
+{% call page_header('Hello, ' ~ first_name, subtitle="Here's your sales day at a glance.", cls='home-header') %}{% endcall %}
 
-<p class="app-greeting">Hello {{ session.get('user').get('name') }}!</p>
-
-<section class="dashboard-grid">
-    <a class="dashboard-tile tile-buyers" href="{{ url_for('customers_list') }}">
-        <span class="tile-icon">👥</span>
-        <span class="tile-label">Buyers</span>
+<section class="quick-actions{% if session.get('user', {}).get('role') == 'admin' %} has-admin{% endif %}" aria-label="Quick actions">
+    <a class="quick-action primary" href="{{ url_for('customers_list') }}">
+        <span class="icon-chip">{{ icon('cart') }}</span>
+        <span class="quick-action-text">
+            <strong>New order</strong>
+            <small>Pick a buyer and start selling</small>
+        </span>
+        {{ icon('arrow-right', 'quick-action-arrow') }}
     </a>
-    <a class="dashboard-tile tile-add" href="{{ url_for('customer_new') }}">
-        <span class="tile-icon">＋</span>
-        <span class="tile-label">Add Buyer</span>
+    <a class="quick-action" href="{{ url_for('customer_new') }}">
+        <span class="icon-chip green">{{ icon('user-plus') }}</span>
+        <span class="quick-action-text"><strong>Add buyer</strong><small>Register a new shop</small></span>
     </a>
-    <a class="dashboard-tile tile-notify" href="{{ url_for('drafts_list') }}">
-        <span class="tile-icon">📝</span>
-        <span class="tile-label">Drafts</span>
+    <a class="quick-action" href="{{ url_for('drafts_list') }}">
+        <span class="icon-chip amber">{{ icon('file-text') }}</span>
+        <span class="quick-action-text"><strong>Drafts</strong><small>{{ draft_orders }} saved</small></span>
+        {% if draft_orders %}<span class="badge amber quick-action-count">{{ draft_orders }}</span>{% endif %}
     </a>
-    <a class="dashboard-tile tile-orders" href="{{ url_for('orders_list') }}" id="order-history-tile">
-        <span class="tile-icon">🧾</span>
-        <span class="tile-label">Order History</span>
+    <a class="quick-action" href="{{ url_for('orders_list') }}" id="order-history-tile" data-mobile-href="{{ url_for('orders_mobile') }}">
+        <span class="icon-chip violet">{{ icon('receipt') }}</span>
+        <span class="quick-action-text"><strong>Orders</strong><small>History and tracking</small></span>
     </a>
-    <a class="dashboard-tile tile-orders" href="{{ url_for('dashboard_mobile') }}">
-        <span class="tile-icon">📊</span>
-        <span class="tile-label">Order Status</span>
+    <a class="quick-action" href="{{ url_for('dashboard_mobile') }}">
+        <span class="icon-chip cyan">{{ icon('chart') }}</span>
+        <span class="quick-action-text"><strong>Order status</strong><small>Pipeline by stage</small></span>
     </a>
     {% if session.get('user', {}).get('role') == 'admin' %}
-        <a class="dashboard-tile tile-admin" href="{{ url_for('admin') }}">
-            <span class="tile-icon">⚙️</span>
-            <span class="tile-label">Admin</span>
+        <a class="quick-action" href="{{ url_for('admin') }}">
+            <span class="icon-chip gray">{{ icon('settings') }}</span>
+            <span class="quick-action-text"><strong>Admin</strong><small>Catalogue, users, settings</small></span>
         </a>
     {% endif %}
 </section>
 
-<section class="dashboard-card">
-    <div class="dashboard-stats">
-        <div>
-            <strong>{{ total_buyers }}</strong>
-            <span>Total Buyers</span>
-        </div>
-        <div>
-            <strong>{{ orders_this_month }}</strong>
-            <span>Orders This Month</span>
-        </div>
-        <div>
-            <strong>SAR {{ '%.2f'|format(revenue_this_month) }}</strong>
-            <span>Revenue</span>
-        </div>
+<section class="stat-grid home-stats" aria-label="This month">
+    <div class="stat-card">
+        <div class="stat-card-top"><span class="stat-label">Buyers</span><span class="icon-chip">{{ icon('store') }}</span></div>
+        <div class="stat-value">{{ total_buyers }}</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-card-top"><span class="stat-label">Orders this month</span><span class="icon-chip violet">{{ icon('receipt') }}</span></div>
+        <div class="stat-value">{{ orders_this_month }}</div>
+    </div>
+    <div class="stat-card stat-wide">
+        <div class="stat-card-top"><span class="stat-label">Revenue this month</span><span class="icon-chip green">{{ icon('trending') }}</span></div>
+        <div class="stat-value"><small>SAR</small> {{ revenue_this_month|money }}</div>
     </div>
 </section>
 
-<section class="dashboard-card beat-plan">
-    <div class="card-header">
-        <div>
-            <h2>Daily Beat Plan</h2>
-            <p class="muted">Auto-prioritized route for nearby and high-priority shops.</p>
+<div class="home-columns">
+    {% set stops = [] %}
+    {% for customer in beat_plan %}
+        {% if customer.latitude and customer.longitude %}
+            {% set _ = stops.append(customer.latitude ~ ',' ~ customer.longitude) %}
+        {% elif customer.address or customer.city %}
+            {% set _ = stops.append(((customer.address or '') ~ ' ' ~ (customer.city or ''))|trim) %}
+        {% endif %}
+    {% endfor %}
+    <section class="panel beat-plan">
+        <div class="panel-header">
+            <div>
+                <h2>Today's beat plan</h2>
+                <p>Priority shops first, then nearest and least recently visited.</p>
+            </div>
+            {% if stops %}
+                <a class="button small secondary" target="_blank" rel="noopener"
+                   href="https://www.google.com/maps/dir/?api=1&travelmode=driving&destination={{ stops[-1]|urlencode }}{% if stops|length > 1 %}&waypoints={{ stops[:-1]|join('|')|urlencode }}{% endif %}">
+                    {{ icon('navigation') }}Open route
+                </a>
+            {% endif %}
         </div>
-        <button type="button" class="button secondary small">🧭 Optimize Route</button>
-    </div>
-    <div class="beat-list">
-        {% for customer in beat_plan %}
-            <a class="beat-item" href="{{ url_for('catalog', customer_id=customer.id) }}">
-                <div>
-                    <div class="beat-title">{{ customer.name }}</div>
-                    <div class="beat-meta">
-                        <span>{{ customer.city or "Location not set" }}</span>
-                        <span>Last visit: {{ customer.last_visited_at|format_dt or "Not visited" }}</span>
-                    </div>
-                </div>
-                {% if customer.priority_flag %}
-                    <span class="priority-badge {{ customer.priority_flag }}">★ {{ customer.priority_flag.replace('_', ' ') }}</span>
-                {% endif %}
-            </a>
-        {% else %}
-            <div class="empty-state">Add buyers with locations to see your beat plan.</div>
-        {% endfor %}
-    </div>
-</section>
+        <div class="panel-body">
+            {% if beat_plan %}
+                <ol class="beat-list">
+                    {% for customer in beat_plan %}
+                        {% set code, display_name = split_customer_code(customer.name) %}
+                        <li class="beat-item">
+                            <span class="beat-step">{{ loop.index }}</span>
+                            <div class="beat-info">
+                                <div class="beat-title">
+                                    <span>{{ display_name }}</span>
+                                    {% if customer.priority_flag %}
+                                        <span class="priority-badge {{ customer.priority_flag }}">{{ customer.priority_flag.replace('_', ' ')|capitalize }}</span>
+                                    {% endif %}
+                                </div>
+                                <div class="beat-meta">
+                                    {% if code %}<span class="code-tag">{{ code }}</span>{% endif %}
+                                    <span>{{ icon('map-pin') }}{{ customer.city or "No location" }}</span>
+                                    <span>{{ icon('clock') }}{{ customer.last_visited_at|short_date or "Not visited yet" }}</span>
+                                </div>
+                            </div>
+                            <a class="button small" href="{{ url_for('catalog', customer_id=customer.id) }}" aria-label="Start order for {{ customer.name }}">
+                                {{ icon('cart') }}<span class="beat-cta-label">Order</span>
+                            </a>
+                        </li>
+                    {% endfor %}
+                </ol>
+            {% else %}
+                {% call empty_state('No buyers yet', 'Add buyers with a location to plan your route.', 'map-pin') %}
+                    <a class="button small" href="{{ url_for('customer_new') }}">{{ icon('user-plus') }}Add buyer</a>
+                {% endcall %}
+            {% endif %}
+        </div>
+    </section>
 
-<a class="fab" href="{{ url_for('customers_list') }}" aria-label="New order">🧾</a>
+    <section class="panel activity">
+        <div class="panel-header">
+            <div>
+                <h2>Recent activity</h2>
+                <p>Latest orders and new buyers.</p>
+            </div>
+        </div>
+        <div class="panel-body">
+            {% if recent_activity %}
+                <ul class="activity-list">
+                    {% for item in recent_activity %}
+                        <li>
+                            <span class="icon-chip {{ 'violet' if item.action == 'Order placed' else 'green' }}">{{ icon('receipt' if item.action == 'Order placed' else 'user-plus') }}</span>
+                            <a class="activity-main" href="{{ item.link }}">
+                                <strong>{{ item.reference }}</strong>
+                                <small>{{ item.action }} · {{ item.timestamp|format_dt }}</small>
+                            </a>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                {{ empty_state('Nothing yet', 'Orders and new buyers will show up here.', 'history') }}
+            {% endif %}
+        </div>
+    </section>
+</div>
 
 <script>
     (function () {
-        var tile = document.getElementById('order-history-tile');
-        if (tile && window.matchMedia && window.matchMedia('(max-width: 768px)').matches) {
-            tile.href = "{{ url_for('orders_mobile') }}";
+        const hour = new Date().getHours();
+        const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+        const title = document.querySelector('.home-header .page-title');
+        if (title) {
+            title.textContent = title.textContent.replace(/^Hello/, greeting);
+        }
+        const subtitle = document.querySelector('.home-header .page-subtitle');
+        if (subtitle) {
+            subtitle.textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+        }
+        const ordersTile = document.getElementById('order-history-tile');
+        if (ordersTile && window.matchMedia('(max-width: 1023px)').matches) {
+            ordersTile.href = ordersTile.dataset.mobileHref;
         }
     })();
 </script>

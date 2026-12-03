@@ -1,0 +1,390 @@
+/* App shell behaviour shared by every page: navigation progress bar, toast
+   messages, confirm-before-submit, the mobile "More" sheet and notifications.
+   Wrapped in an IIFE so nothing leaks into the global scope that page scripts
+   (catalog.js, orders.js, inline scripts) share. */
+(function () {
+    'use strict';
+
+    const body = document.body;
+
+    /* ---- Confirm-before-submit: <form data-confirm="Are you sure?"> ----
+       Capture phase so it runs before other submit handlers; the message is
+       read at submit time so pages can update it live (e.g. selected count). */
+    document.addEventListener(
+        'submit',
+        (event) => {
+            const form = event.target;
+            if (!(form instanceof HTMLFormElement)) {
+                return;
+            }
+            const message = form.dataset.confirm;
+            if (message && !window.confirm(message)) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
+        },
+        true
+    );
+
+    /* ---- Top progress bar while the next page loads ---- */
+    let progressTimer = null;
+    const startProgress = () => {
+        body.classList.add('is-navigating');
+        clearTimeout(progressTimer);
+        progressTimer = setTimeout(stopProgress, 12000);
+    };
+    const stopProgress = () => {
+        clearTimeout(progressTimer);
+        body.classList.remove('is-navigating');
+    };
+    const looksLikeDownload = (url) => /\/download\b|\/export\b|\.csv(\?|$)|\.pdf(\?|$)|\/sample\b/i.test(url || '');
+
+    document.addEventListener('click', (event) => {
+        const link = event.target.closest('a[href]');
+        if (!link || event.defaultPrevented || event.button !== 0) {
+            return;
+        }
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+            return;
+        }
+        const href = link.getAttribute('href') || '';
+        if (
+            !href ||
+            href.startsWith('#') ||
+            href.startsWith('javascript:') ||
+            link.target === '_blank' ||
+            link.hasAttribute('download') ||
+            link.hasAttribute('data-no-progress') ||
+            looksLikeDownload(href)
+        ) {
+            return;
+        }
+        try {
+            const url = new URL(link.href, window.location.href);
+            if (url.origin !== window.location.origin || /^(tel|mailto):/i.test(href)) {
+                return;
+            }
+            if (url.pathname === window.location.pathname && url.search === window.location.search && url.hash) {
+                return;
+            }
+        } catch (error) {
+            return;
+        }
+        startProgress();
+    });
+
+    document.addEventListener('submit', (event) => {
+        if (event.defaultPrevented) {
+            return;
+        }
+        const form = event.target;
+        const submitter = event.submitter;
+        const target = (submitter && submitter.getAttribute('formtarget')) || form.getAttribute('target');
+        if (target === '_blank' || form.hasAttribute('data-no-progress')) {
+            return;
+        }
+        if (submitter && (submitter.hasAttribute('data-no-progress') || /export/.test(submitter.dataset.action || ''))) {
+            return;
+        }
+        if (looksLikeDownload((submitter && submitter.getAttribute('formaction')) || form.getAttribute('action'))) {
+            return;
+        }
+        startProgress();
+    });
+
+    window.addEventListener('pageshow', stopProgress);
+
+    /* ---- Toasts (flash messages) ---- */
+    const dismissToast = (toast) => {
+        if (!toast || toast.classList.contains('is-leaving')) {
+            return;
+        }
+        toast.classList.add('is-leaving');
+        setTimeout(() => toast.remove(), 260);
+    };
+    const wireToast = (toast) => {
+        toast.querySelector('.flash-close')?.addEventListener('click', () => dismissToast(toast));
+        const category = toast.dataset.category || '';
+        if (!['error', 'danger', 'warning'].includes(category)) {
+            setTimeout(() => dismissToast(toast), toast.dataset.timeout ? Number(toast.dataset.timeout) : 6000);
+        }
+    };
+    document.querySelectorAll('.flash').forEach(wireToast);
+
+    /* Client-side toast with the same look as server flash messages:
+       window.appToast('Draft saved', 'success'). */
+    window.appToast = (message, category = 'info', { timeout = 3500 } = {}) => {
+        let stack = document.querySelector('.flash-stack');
+        if (!stack) {
+            stack = document.createElement('div');
+            stack.className = 'flash-stack';
+            stack.setAttribute('role', 'status');
+            stack.setAttribute('aria-live', 'polite');
+            document.body.appendChild(stack);
+        }
+        const iconName = category === 'success'
+            ? 'check-circle'
+            : ['error', 'danger', 'warning'].includes(category) ? 'alert' : 'info';
+        const toast = document.createElement('div');
+        toast.className = `flash flash-${category}`;
+        toast.dataset.category = category;
+        toast.dataset.timeout = String(timeout);
+        toast.innerHTML = `<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-${iconName}"></use></svg>`
+            + '<span></span>'
+            + '<button type="button" class="flash-close" aria-label="Dismiss"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"></use></svg></button>';
+        toast.querySelector('span').textContent = message;
+        stack.appendChild(toast);
+        if (['error', 'danger', 'warning'].includes(category)) {
+            // Client-side warnings are short-lived hints, not server errors.
+            setTimeout(() => dismissToast(toast), Math.max(timeout, 5000));
+        }
+        wireToast(toast);
+        return toast;
+    };
+
+    /* ---- Mobile "More" sheet ---- */
+    const menuToggle = document.querySelector('.menu-toggle');
+    const mobileMenu = document.getElementById('mobile-menu');
+    const closeMenu = () => {
+        if (!mobileMenu) {
+            return;
+        }
+        mobileMenu.hidden = true;
+        menuToggle?.setAttribute('aria-expanded', 'false');
+        body.classList.remove('menu-open');
+    };
+    const openMenu = () => {
+        if (!mobileMenu) {
+            return;
+        }
+        mobileMenu.hidden = false;
+        menuToggle?.setAttribute('aria-expanded', 'true');
+        body.classList.add('menu-open');
+    };
+    menuToggle?.addEventListener('click', () => (mobileMenu?.hidden ? openMenu() : closeMenu()));
+    mobileMenu?.querySelector('.menu-close')?.addEventListener('click', closeMenu);
+    mobileMenu?.addEventListener('click', (event) => {
+        if (event.target === mobileMenu) {
+            closeMenu();
+        }
+    });
+
+    /* ---- Notifications ---- */
+    const panel = document.getElementById('notification-panel');
+    const toggles = Array.from(document.querySelectorAll('.notification-toggle'));
+    const list = document.getElementById('notification-list');
+    const emptyState = document.getElementById('notification-empty');
+    const badges = Array.from(document.querySelectorAll('.notification-badge'));
+    const desktopButton = document.getElementById('enable-desktop-notifications');
+    const seenKey = 'seenNotifications';
+
+    const closeNotifications = () => {
+        if (!panel) {
+            return;
+        }
+        panel.hidden = true;
+        toggles.forEach((toggle) => toggle.setAttribute('aria-expanded', 'false'));
+    };
+    const openNotifications = () => {
+        if (!panel) {
+            return;
+        }
+        panel.hidden = false;
+        toggles.forEach((toggle) => toggle.setAttribute('aria-expanded', 'true'));
+    };
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') {
+            return;
+        }
+        closeNotifications();
+        closeMenu();
+    });
+
+    if (!panel) {
+        return;
+    }
+
+    toggles.forEach((toggle) =>
+        toggle.addEventListener('click', (event) => {
+            event.stopPropagation();
+            if (panel.hidden) {
+                openNotifications();
+            } else {
+                closeNotifications();
+            }
+        })
+    );
+    panel.querySelector('.notification-close')?.addEventListener('click', closeNotifications);
+    document.addEventListener('click', (event) => {
+        if (!panel.hidden && !panel.contains(event.target) && !toggles.some((toggle) => toggle.contains(event.target))) {
+            closeNotifications();
+        }
+    });
+
+    const loadSeen = () => {
+        try {
+            const parsed = JSON.parse(localStorage.getItem(seenKey) || '[]');
+            return new Set(Array.isArray(parsed) ? parsed : []);
+        } catch (error) {
+            return new Set();
+        }
+    };
+    const seen = loadSeen();
+    const persistSeen = () => {
+        try {
+            localStorage.setItem(seenKey, JSON.stringify(Array.from(seen).slice(-200)));
+        } catch (error) {
+            /* storage unavailable */
+        }
+    };
+
+    const updateBadges = (count) => {
+        badges.forEach((badge) => {
+            badge.textContent = count > 9 ? '9+' : String(count);
+            badge.hidden = count === 0;
+        });
+    };
+
+    const formatWhen = (value) => {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) {
+            return '';
+        }
+        const minutes = Math.round((Date.now() - date.getTime()) / 60000);
+        if (minutes < 1) return 'Just now';
+        if (minutes < 60) return `${minutes} min ago`;
+        const hours = Math.round(minutes / 60);
+        if (hours < 24) return `${hours} h ago`;
+        return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    };
+
+    const markRead = async (id) => {
+        const response = await fetch('/notifications/read', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '',
+            },
+            body: JSON.stringify({ notification_id: id }),
+        });
+        if (response.ok) {
+            seen.add(id);
+            persistSeen();
+        }
+    };
+
+    const render = (items) => {
+        list.innerHTML = '';
+        if (!items.length) {
+            emptyState.hidden = false;
+            updateBadges(0);
+            return;
+        }
+        emptyState.hidden = true;
+        updateBadges(items.filter((item) => !item.is_read).length);
+        items.forEach((item) => {
+            const row = document.createElement('li');
+            row.className = `notification-item priority-${item.priority} ${item.is_read ? 'is-read' : 'is-unread'}`;
+
+            const meta = document.createElement('div');
+            meta.className = 'notification-meta';
+            meta.textContent = formatWhen(item.created_at);
+            const title = document.createElement('div');
+            title.className = 'notification-title';
+            title.textContent = item.title;
+            const message = document.createElement('div');
+            message.className = 'notification-message';
+            message.textContent = item.message;
+            row.append(meta, title, message);
+
+            const actions = document.createElement('div');
+            actions.className = 'notification-actions';
+            if (item.action_url) {
+                const link = document.createElement('a');
+                link.href = item.action_url;
+                link.className = 'button small secondary';
+                link.textContent = 'Open';
+                actions.appendChild(link);
+            }
+            if (!item.is_read) {
+                const markButton = document.createElement('button');
+                markButton.type = 'button';
+                markButton.className = 'button small ghost';
+                markButton.textContent = 'Mark as read';
+                markButton.addEventListener('click', async (event) => {
+                    event.stopPropagation();
+                    await markRead(item.id);
+                    item.is_read = true;
+                    render(items);
+                });
+                actions.appendChild(markButton);
+            }
+            if (actions.children.length) {
+                row.appendChild(actions);
+            }
+            list.appendChild(row);
+        });
+    };
+
+    const maybeAlert = (items) => {
+        if (!('Notification' in window) || Notification.permission !== 'granted') {
+            return;
+        }
+        items.forEach((item) => {
+            if (item.is_read || seen.has(item.id)) {
+                return;
+            }
+            seen.add(item.id);
+            new Notification(item.title, { body: item.message, tag: `notification-${item.id}` });
+        });
+        persistSeen();
+    };
+
+    const fetchNotifications = async () => {
+        try {
+            const response = await fetch('/notifications', { cache: 'no-store' });
+            if (!response.ok) {
+                return;
+            }
+            const data = await response.json();
+            const items = data.notifications || [];
+            render(items);
+            maybeAlert(items);
+        } catch (error) {
+            /* offline or session expired; try again on the next tick */
+        }
+    };
+
+    const updateDesktopButton = () => {
+        if (!desktopButton) {
+            return;
+        }
+        const label = desktopButton.querySelector('.label') || desktopButton;
+        if (!('Notification' in window)) {
+            desktopButton.hidden = true;
+            return;
+        }
+        const status = Notification.permission;
+        label.textContent =
+            status === 'granted' ? 'Desktop alerts on' : status === 'denied' ? 'Desktop alerts blocked' : 'Enable desktop alerts';
+        desktopButton.disabled = status !== 'default';
+    };
+
+    desktopButton?.addEventListener('click', async () => {
+        if ('Notification' in window) {
+            await Notification.requestPermission();
+            updateDesktopButton();
+        }
+    });
+
+    updateDesktopButton();
+    fetchNotifications();
+    setInterval(fetchNotifications, 60000);
+})();
+
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/service-worker.js').catch(() => {});
+    });
+}

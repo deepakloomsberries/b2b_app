@@ -1,15 +1,18 @@
 import csv
 import io
+import mimetypes
 import secrets
 import sqlite3
 import json
 import os
 import random
+import re
 import time
 import urllib.request
 from datetime import datetime, timedelta
 
 from dotenv import load_dotenv
+from markupsafe import Markup, escape
 from flask import (
     Flask,
     flash,
@@ -42,6 +45,8 @@ from db import get_db, get_setting, init_db, now_iso, set_setting
 import google_sheets
 
 load_dotenv()
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 app = Flask(__name__)
 _secret_key = os.getenv("FLASK_SECRET_KEY")
@@ -379,6 +384,85 @@ def has_recent_duplicate_order(conn, customer_id, submitter_name, valid_items, c
 
 app.add_template_filter(format_datetime, "format_dt")
 app.add_template_filter(format_date, "format_date")
+
+
+def format_money(value):
+    """1234.5 -> '1,234.50' for display (thousands separators, 2 decimals)."""
+    try:
+        return f"{float(value or 0):,.2f}"
+    except (TypeError, ValueError):
+        return "0.00"
+
+
+def format_short_date(value):
+    """ISO timestamp -> '03 Dec 2026'."""
+    if not value:
+        return ""
+    try:
+        cleaned = str(value).strip()
+        if cleaned.endswith("Z"):
+            cleaned = cleaned[:-1]
+        return datetime.fromisoformat(cleaned).strftime("%d %b %Y")
+    except ValueError:
+        return str(value)
+
+
+_CUSTOMER_CODE_RE = re.compile(r"^\s*([A-Za-z]{1,4}\d{2,8})\s*[-–:]\s*(.+)$")
+
+
+def split_customer_code(name):
+    """'C0220-Al Khalaf Trading' -> ('C0220', 'Al Khalaf Trading'). Names without
+    a leading account code come back as ('', name)."""
+    text = (name or "").strip()
+    match = _CUSTOMER_CODE_RE.match(text)
+    if match:
+        return match.group(1), match.group(2).strip()
+    return "", text
+
+
+def name_initials(name):
+    """Two-letter avatar initials, skipping a leading customer account code so
+    every 'C0xxx-...' buyer doesn't end up with the same 'C' avatar."""
+    _, display = split_customer_code(name)
+    words = [word for word in re.split(r"[\s\-_/.,&()]+", display) if word and word[0].isalnum()]
+    if not words:
+        return "?"
+    if len(words) == 1:
+        return words[0][:2].upper()
+    return (words[0][0] + words[1][0]).upper()
+
+
+def render_icon(name, cls=""):
+    """Inline reference to a symbol in templates/_icons.html."""
+    classes = "icon" + (f" {cls}" if cls else "")
+    return Markup(
+        f'<svg class="{escape(classes)}" aria-hidden="true" focusable="false">'
+        f'<use href="#i-{escape(name)}"></use></svg>'
+    )
+
+
+def clean_product_title(title, sku=None):
+    """'DT6297 DONETELLA | Fitted Sheet | King' -> 'DONETELLA · Fitted Sheet · King'.
+
+    Drops a leading SKU (shown separately) and turns the catalogue's pipe
+    separators into readable dots.
+    """
+    text = str(title or "").strip()
+    sku_text = str(sku or "").strip()
+    if sku_text and text.lower().startswith(sku_text.lower()):
+        rest = text[len(sku_text):]
+        if not rest or rest[0] in " -\u2013:|":
+            text = rest.lstrip(" -\u2013:|")
+    parts = [part.strip() for part in text.split("|") if part.strip()]
+    return " \u00b7 ".join(parts) if parts else (text or sku_text)
+
+
+app.add_template_filter(format_money, "money")
+app.add_template_filter(clean_product_title, "product_title")
+app.add_template_filter(format_short_date, "short_date")
+app.add_template_filter(name_initials, "initials")
+app.jinja_env.globals["icon"] = render_icon
+app.jinja_env.globals["split_customer_code"] = split_customer_code
 
 
 def log_audit(conn, action, entity, details=None):
@@ -1064,6 +1148,18 @@ def catalog_resume(customer_id):
         items = []
     if not isinstance(items, list):
         items = []
+    items = [
+        item for item in items
+        if isinstance(item, dict) and (parse_int(item.get("qty")) or 0) > 0
+    ]
+
+    if not items:
+        # Everything was removed on the review screen: drop the draft instead
+        # of keeping an empty one in the Drafts list.
+        with get_db() as conn:
+            conn.execute("DELETE FROM drafts WHERE customer_id = ?", (customer_id,))
+            conn.commit()
+        return redirect(url_for("catalog", customer_id=customer_id))
 
     with get_db() as conn:
         existing = conn.execute(
@@ -1243,6 +1339,10 @@ def place_order():
                 priority="info",
                 action_url=notification_link,
             )
+        # The cart has become an order: drop the buyer's saved draft so the
+        # next order for this buyer starts empty instead of re-offering the
+        # items that were just ordered.
+        conn.execute("DELETE FROM drafts WHERE customer_id = ?", (customer_id,))
         conn.commit()
 
     export_warning = None
@@ -1279,6 +1379,9 @@ def place_order():
     return render_template(
         "order_success.html",
         order_number=order_number,
+        customer_id=customer["id"],
+        customer_name=customer["name"],
+        item_count=len(order_rows),
         export_warning=export_warning,
         currency_symbol=get_setting("currency_symbol", "SAR"),
         subtotal=subtotal,
@@ -1368,7 +1471,12 @@ def save_draft():
     except json.JSONDecodeError:
         return {"success": False, "message": "Invalid draft data."}, 400
     if not items:
-        return {"success": False, "message": "No items to save."}, 400
+        # Saving an empty cart (the catalog's "Clear cart") removes the buyer's
+        # draft, so cleared items don't reappear on the next visit.
+        with get_db() as conn:
+            conn.execute("DELETE FROM drafts WHERE customer_id = ?", (customer_id,))
+            conn.commit()
+        return {"success": True, "draft_id": None, "cleared": True}
 
     with get_db() as conn:
         draft = conn.execute(
