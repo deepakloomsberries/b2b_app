@@ -24,6 +24,7 @@ A self-hosted B2B order capture app built with Flask, SQLite, and optional Googl
 - Admin > Insights: sales by day/week/month, top products, buyers, categories and salesmen
 - My account: every user can change their own password (other devices are signed out)
 - Optional: salesmen see only their own orders (Admin > Settings > Orders)
+- Devices stay signed in for 30 days after they were last used (1 to 90 days, Admin > Settings > Signing in)
 - Automatic daily database backup (last 14 kept in `backups/` beside the database; `AUTO_BACKUP=off` disables)
 
 ## Setup
@@ -51,7 +52,7 @@ Edit `.env` and set at minimum:
 
 | Variable | Description |
 |---|---|
-| `FLASK_SECRET_KEY` | Long random string for session signing. Generate with `python -c "import secrets; print(secrets.token_hex(32))"` |
+| `FLASK_SECRET_KEY` | Long random string that signs login cookies. Generate with `python -c "import secrets; print(secrets.token_hex(32))"`. If it is left out, the app creates one on first start and keeps it in a private `.secret_key` file beside the database, so sign-ins survive restarts either way |
 | `ADMIN_USERNAME` | Username for the initial admin account (default: `admin`) |
 | `ADMIN_PASSWORD` | Password for the initial admin account. **Required** — set before first run |
 

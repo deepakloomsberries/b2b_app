@@ -1,5 +1,6 @@
 # Environment & secrets
 .env
+.secret_key
 *.json
 !sample_data/*.json
 

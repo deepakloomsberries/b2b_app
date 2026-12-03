@@ -12,7 +12,7 @@ import re
 import time
 import urllib.request
 from urllib.parse import quote, urlparse
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone as _timezone
 
 from dotenv import load_dotenv
 from markupsafe import Markup, escape
@@ -45,7 +45,7 @@ from flask.sessions import SecureCookieSessionInterface
 from werkzeug.security import check_password_hash, generate_password_hash
 from openpyxl import load_workbook
 
-from db import get_db, init_db, now_iso, set_setting
+from db import get_db, get_db_path, init_db, now_iso, set_setting
 import app_settings as settings_registry
 from app_settings import load_settings
 import backups
@@ -54,25 +54,80 @@ import timeutil
 
 load_dotenv()
 
+_UTC = _timezone.utc
+
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 app = Flask(__name__)
-_secret_key = os.getenv("FLASK_SECRET_KEY")
-if not _secret_key:
-    import secrets as _secrets
-    _secret_key = _secrets.token_hex(32)
-    print(
-        "[WARNING] FLASK_SECRET_KEY not set. Sessions will not persist across restarts. "
-        "Set FLASK_SECRET_KEY in your .env file.",
-        flush=True,
-    )
-app.secret_key = _secret_key
+
+
+def secret_key_path():
+    return os.path.join(os.path.dirname(os.path.abspath(get_db_path())), ".secret_key")
+
+
+def stored_secret_key(path):
+    """The key that signs login cookies, created once and kept in a private file.
+
+    Without a fixed key every restart (and every extra worker process) would
+    make its own, signing everybody out. Safe when several workers start at
+    the same moment: the first one to create the file wins and the rest read it.
+    """
+    def read():
+        try:
+            with open(path, encoding="utf-8") as handle:
+                value = handle.read().strip()
+        except OSError:
+            return ""
+        return value if len(value) >= 32 else ""
+
+    existing = read()
+    if existing:
+        return existing
+    key = secrets.token_hex(32)
+    temp = f"{path}.{os.getpid()}.tmp"
+    try:
+        descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(key)
+        try:
+            os.link(temp, path)  # atomic, and fails if another worker was first
+        except FileExistsError:
+            existing = read()
+            if existing:
+                return existing
+            os.replace(temp, path)  # an empty or damaged file: put a good key in
+            temp = None
+        except OSError:
+            os.replace(temp, path)  # file systems without hard links
+            temp = None
+    except OSError as exc:
+        print(
+            f"[WARNING] Could not save the login key to {path} ({exc}). People will be signed out "
+            "whenever the app restarts. Set FLASK_SECRET_KEY in your .env file.",
+            flush=True,
+        )
+        return key
+    finally:
+        if temp:
+            try:
+                os.unlink(temp)
+            except OSError:
+                pass
+    print(f"[SETUP] FLASK_SECRET_KEY not set; created {path} so sign-ins survive restarts.", flush=True)
+    return key
+
+
+app.secret_key = os.getenv("FLASK_SECRET_KEY") or stored_secret_key(secret_key_path())
 app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024  # catalogue files and pictures
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_REFRESH_EACH_REQUEST"] = True
 app.config["SESSION_PERMANENT"] = True
-app.permanent_session_lifetime = timedelta(days=30)
+# The longest a login cookie is ever accepted. How long people actually stay
+# signed in is the "login_days" setting, checked on every request.
+MAX_LOGIN_DAYS = 90
+DEFAULT_LOGIN_DAYS = 30
+app.permanent_session_lifetime = timedelta(days=MAX_LOGIN_DAYS)
 
 
 
@@ -87,6 +142,16 @@ class _SessionInterface(SecureCookieSessionInterface):
 
     def get_cookie_secure(self, app):  # noqa: ARG002
         return request_is_https()
+
+    def get_expiration_time(self, app, session):  # noqa: ARG002
+        """The browser keeps the cookie for the chosen number of days from now."""
+        if not session.permanent:
+            return None
+        try:
+            days = int(session.get("keep") or DEFAULT_LOGIN_DAYS)
+        except (TypeError, ValueError):
+            days = DEFAULT_LOGIN_DAYS
+        return datetime.now(_UTC) + timedelta(days=max(1, min(days, MAX_LOGIN_DAYS)))
 
 
 app.session_interface = _SessionInterface()
@@ -168,25 +233,63 @@ def require_login():
     open_endpoints = {"login", "static", "service_worker"}
     if request.endpoint in open_endpoints or request.endpoint is None:
         return None
+    if not session.get("user"):
+        return redirect(url_for("login"))
+    if not refresh_login():
+        session.clear()
+        flash("Please sign in again.", "info")
+        return redirect(url_for("login"))
+    return None
+
+
+def login_days():
+    try:
+        return int(load_settings()["login_days"])
+    except (KeyError, TypeError, ValueError):
+        return DEFAULT_LOGIN_DAYS
+
+
+def start_login(record):
+    """Sign this device in and keep it signed in for the chosen number of days."""
+    session.clear()
+    session["user"] = session_user(record)
+    session["seen"] = int(time.time())
+    session["keep"] = login_days()
+    session.permanent = True
+
+
+def refresh_login():
+    """True while this device's sign-in is still good; also extends it.
+
+    The cookie is long-lived, so it is checked against the user record on
+    every request: a deleted user or a changed password signs the device out,
+    a role change applies at once, and a device that has not been used for
+    longer than the "keep people signed in" setting has to sign in again.
+    Each visit restarts that countdown.
+    """
     user = session.get("user")
     if not user:
-        return redirect(url_for("login"))
-    # The login cookie lasts 30 days, so check it against the user record on
-    # every request: a deleted user or a changed password signs the device
-    # out, and a role change applies immediately.
+        return False
     with get_db() as conn:
         record = conn.execute(
             "SELECT id, name, role, password FROM users WHERE id = ?", (user.get("id"),)
         ).fetchone()
-    stamp = password_stamp(record["password"]) if record else None
-    if not record or (user.get("pw") and user["pw"] != stamp):
-        session.clear()
-        flash("Please sign in again.", "info")
-        return redirect(url_for("login"))
+    if not record or (user.get("pw") and user["pw"] != password_stamp(record["password"])):
+        return False
+    keep = login_days()
+    now = int(time.time())
+    try:
+        seen = int(session.get("seen") or now)
+    except (TypeError, ValueError):
+        seen = now
+    if now - seen > keep * 86400:
+        return False
     session["user"] = session_user(record)
+    session["seen"] = now
+    session["keep"] = keep
     session.permanent = True
     session.modified = True
-    return None
+    return True
 
 
 def password_stamp(stored_password):
@@ -1054,6 +1157,12 @@ def home():
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    # Opening the sign-in address while still signed in (an old bookmark or
+    # home-screen icon often points here) goes straight into the app.
+    if request.method == "GET" and session.get("user"):
+        if refresh_login():
+            return redirect(url_for("home"))
+        session.clear()
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "").strip()
@@ -1079,9 +1188,7 @@ def login():
                 clear_login_attempts(conn, identifier)
                 # Re-read: verify_password may have upgraded a legacy password.
                 user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
-                session.clear()
-                session["user"] = session_user(user)
-                session.permanent = True
+                start_login(user)
                 return redirect(url_for("home"))
             register_failed_login(conn, identifier)
         flash("Invalid credentials.", "error")

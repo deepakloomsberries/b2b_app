@@ -1243,6 +1243,7 @@
         <a href="#settings/brand">Brand</a>
         <a href="#settings/catalogue">Catalogue display</a>
         <a href="#settings/orders">Orders &amp; stock</a>
+        <a href="#settings/signin">Signing in</a>
         <a href="#settings/pricing">Region, pricing &amp; tax</a>
         <a href="#settings/buyers">Buyers</a>
         <a href="#settings/documents">Quotations</a>
@@ -1378,6 +1379,25 @@
                 </label>
             </div>
             <div class="panel-footer"><button type="submit" class="button">Save orders &amp; stock</button></div>
+        </form>
+
+        {# --- Signing in --- #}
+        <form method="post" class="panel settings-card" id="set-signin">
+            {{ csrf() }}{{ back_to('settings/signin') }}
+            <input type="hidden" name="action" value="save_settings">
+            <input type="hidden" name="settings_keys" value="login_days">
+            <div class="panel-header"><div><h3>Signing in</h3><p>How long a phone or computer remembers who is signed in.</p></div></div>
+            <div class="panel-body settings-rows">
+                <label class="setting-row">
+                    <span class="setting-text"><strong>Keep people signed in for</strong><small>Counted from the last time the app was used on that device, so someone who opens it regularly never has to sign in again. Changing a password or deleting a user still signs them out straight away.</small></span>
+                    <select name="login_days" class="setting-select">
+                        {% for value, label in [('1', '1 day'), ('7', '7 days'), ('15', '15 days'), ('30', '30 days'), ('90', '90 days')] %}
+                            <option value="{{ value }}" {% if settings.login_days == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+            </div>
+            <div class="panel-footer"><button type="submit" class="button">Save sign-in setting</button></div>
         </form>
 
         {# --- Pricing & tax --- #}
