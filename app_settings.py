@@ -49,6 +49,8 @@ SETTINGS = {
     "show_mfr": {"type": "bool", "default": True},
     "show_cash_price": {"type": "bool", "default": True},
     "show_stock_to_customers": {"type": "bool", "default": True},
+    # A small "Ordered before" button in the catalogue plus the "Ordered 3 times" note.
+    "show_ordered_before": {"type": "bool", "default": True},
     "low_stock_threshold": {"type": "int", "default": 5, "min": 0, "max": 9999},
     # --- Region ----------------------------------------------------------------
     "timezone": {"type": "choice", "default": timeutil.DEFAULT_TIMEZONE, "choices": list(timeutil.TIMEZONES)},

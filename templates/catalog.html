@@ -41,23 +41,16 @@
 <section class="filters catalog-filters card-size-{{ settings.card_size }}" aria-label="Product filters">
     <div class="rail-head">
         <h2 class="rail-title">Categories</h2>
-        <button type="button" class="button small ghost rail-action" id="open-category-hierarchy">{{ icon('layers') }}<span>Browse all</span></button>
+        <div class="rail-actions">
+            {# A shortcut, not a category: shows only what this buyer has bought before. #}
+            {% if ordered_counts and settings.show_ordered_before %}
+                <button type="button" class="button small ghost ordered-toggle" id="ordered-before-chip" aria-pressed="false"
+                        title="Show only the {{ ordered_counts|length }} product{{ '' if ordered_counts|length == 1 else 's' }} this buyer has ordered before">{{ icon('history') }}<span>Ordered before</span></button>
+            {% endif %}
+            <button type="button" class="button small ghost" id="open-category-hierarchy">{{ icon('layers') }}<span>Browse all</span></button>
+        </div>
     </div>
     <div class="cat-rail category-scroll" aria-label="Categories">
-        {% if ordered_counts %}
-            {% if settings.category_display == 'chips' %}
-                <button type="button" class="chip ordered-chip" id="ordered-before-chip" aria-pressed="false">{{ icon('history') }}Ordered before</button>
-            {% else %}
-                <button type="button" class="cat-card ordered-chip" id="ordered-before-chip" aria-pressed="false">
-                    <span class="cat-card-media ordered-media">
-                        {{ icon('history') }}
-                        <span class="ordered-count">{{ ordered_counts|length }}</span>
-                        <span class="ordered-caption">product{{ '' if ordered_counts|length == 1 else 's' }} this buyer ordered</span>
-                    </span>
-                    <span class="cat-card-label">Ordered before</span>
-                </button>
-            {% endif %}
-        {% endif %}
         {% for category in categories %}
             {% if settings.category_display == 'chips' %}
                 <button type="button" class="chip category-chip" data-category="{{ category }}">{{ category }}</button>

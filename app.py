@@ -1675,6 +1675,7 @@ def catalog(customer_id):
         "show_sku": load_settings()["show_sku"],
         "show_mfr": load_settings()["show_mfr"],
         "show_cash_price": load_settings()["show_cash_price"],
+        "show_ordered_before": load_settings()["show_ordered_before"],
     }
     return render_template(
         "catalog.html",

@@ -83,6 +83,33 @@ def test_catalog_marks_products_ordered_before(client, db):
     assert ordered == {"SKU-1": 1, "SKU-2": 1}  # the discontinued product is left out
 
 
+def test_ordered_before_is_a_small_button_not_a_category_card(client, db):
+    login(client)
+    customer_id = _seed(db)
+    html = client.get(f"/catalog/{customer_id}").data.decode()
+    head, rail = html.split('class="cat-rail category-scroll"', 1)
+    rail = rail.split('id="subcategory-scroll"', 1)[0]
+    assert 'id="ordered-before-chip"' in head          # beside "Browse all"...
+    assert "ordered-before-chip" not in rail            # ...not among the categories
+    assert "Ordered before" not in rail
+
+
+def test_ordered_before_shortcut_can_be_switched_off(client, db):
+    login(client)
+    customer_id = _seed(db)
+    post_with_csrf(
+        client, "/admin",
+        {"action": "save_settings", "settings_keys": "show_ordered_before"},  # unticked = off
+        get_path="/admin",
+    )
+    html = client.get(f"/catalog/{customer_id}").data.decode()
+    assert 'id="ordered-before-chip"' not in html
+    assert '"show_ordered_before": false' in html      # also hides the note on products
+    # "Order these" on the buyer page still works, so the list itself is still sent.
+    ordered = json.loads(html.split("window.catalogOrdered = ")[1].split(";\n")[0])
+    assert ordered == {"SKU-1": 1, "SKU-2": 1}
+
+
 def test_catalog_without_history_has_no_ordered_shortcut(client, db):
     login(client)
     with db() as conn:

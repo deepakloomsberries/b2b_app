@@ -1312,7 +1312,7 @@
         <form method="post" class="panel settings-card" id="set-catalogue">
             {{ csrf() }}{{ back_to('settings/catalogue') }}
             <input type="hidden" name="action" value="save_settings">
-            <input type="hidden" name="settings_keys" value="category_display,subcategory_display,type_display,photo_fallback,card_size,product_view,show_sku,show_mfr,show_cash_price,show_stock_to_customers,low_stock_threshold">
+            <input type="hidden" name="settings_keys" value="category_display,subcategory_display,type_display,photo_fallback,card_size,product_view,show_sku,show_mfr,show_cash_price,show_stock_to_customers,low_stock_threshold,show_ordered_before">
             <div class="panel-header"><div><h3>Catalogue display</h3><p>How categories and products look when a salesman takes an order.</p></div></div>
             <div class="panel-body settings-rows">
                 <div class="setting-row">
@@ -1345,6 +1345,10 @@
                     {{ switch_row('show_mfr', settings.show_mfr, 'MFR number') }}
                     {{ switch_row('show_cash_price', settings.show_cash_price, 'Cash price', 'When it differs from the normal price. Also hidden in the product details.') }}
                     {{ switch_row('show_stock_to_customers', settings.show_stock_to_customers, 'Stock quantity', 'In stock / low stock / out of stock, with the quantity.') }}
+                </div>
+                <div class="setting-group">
+                    <span class="setting-group-label">Repeat orders</span>
+                    {{ switch_row('show_ordered_before', settings.show_ordered_before, '“Ordered before” shortcut', 'A small button above the categories that shows only what this buyer has bought before, and an “Ordered 3 times” note on those products. Only appears for buyers who have ordered.') }}
                 </div>
                 <label class="setting-row">
                     <span class="setting-text"><strong>Low stock warning at</strong><small>Products at or below this quantity show “Only N left”. 0 turns it off.</small></span>

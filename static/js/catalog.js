@@ -5,6 +5,7 @@ const SHOW_STOCK = _settings.show_stock !== false;
 const SHOW_SKU = _settings.show_sku !== false;
 const SHOW_MFR = _settings.show_mfr !== false;
 const SHOW_CASH = _settings.show_cash_price !== false;
+const SHOW_ORDERED = _settings.show_ordered_before !== false;
 const LOW_STOCK_THRESHOLD = typeof _settings.low_stock_threshold === 'number'
     ? _settings.low_stock_threshold
     : 5;
@@ -22,7 +23,9 @@ const cardIndex = new Map();
 const cardSetters = new Map();
 
 const categoryButtons = Array.from(document.querySelectorAll('.category-chip'));
-/* "Ordered before": a pseudo-category listing what this buyer bought earlier. */
+/* "Ordered before": a shortcut (a button above the categories, or the
+   "Order these" link on the buyer page) that lists only what this buyer
+   bought earlier. Picking any category leaves it. */
 const ORDERED = '__ordered__';
 const orderedCounts = window.catalogOrdered && typeof window.catalogOrdered === 'object' ? window.catalogOrdered : {};
 const orderedButton = document.getElementById('ordered-before-chip');
@@ -286,9 +289,6 @@ const setActiveCategory = (category) => {
         const showingOrdered = activeCategory === ORDERED;
         orderedButton.classList.toggle('active', showingOrdered);
         orderedButton.setAttribute('aria-pressed', String(showingOrdered));
-        if (showingOrdered) {
-            revealInRail(orderedButton);
-        }
     }
     updateSubcategoryOptions();
     const subRail = document.getElementById('subcategory-scroll');
@@ -566,7 +566,7 @@ const createProductCard = (product) => {
                 ${brand ? `<div class="product-brand">${escapeHtml(brand)}</div>` : ''}
                 <div class="product-title" title="${escapeHtml(fullTitle)}">${escapeHtml(name)}</div>
                 ${details ? `<div class="product-details">${escapeHtml(details)}</div>` : ''}
-                ${timesOrdered ? `<div class="product-bought">${iconSvg('history')}<span>Ordered ${timesOrdered === 1 ? 'once' : `${timesOrdered} times`}</span></div>` : ''}
+                ${SHOW_ORDERED && timesOrdered ? `<div class="product-bought">${iconSvg('history')}<span>Ordered ${timesOrdered === 1 ? 'once' : `${timesOrdered} times`}</span></div>` : ''}
                 ${SHOW_SKU || (SHOW_MFR && mfr) ? `<div class="product-codes">
                     ${SHOW_SKU ? `<span class="product-sku">SKU ${escapeHtml(product.sku || '')}</span>` : ''}
                     ${SHOW_MFR && mfr ? `<span class="product-mfr">MFR ${escapeHtml(mfr)}</span>` : ''}
@@ -813,7 +813,9 @@ const applyFilters = ({ keepVisible = false } = {}) => {
 
     if (resultCountEl) {
         const count = matchingCards.length;
-        resultCountEl.textContent = `${count}${renderComplete ? '' : '+'} product${count === 1 ? '' : 's'}`;
+        resultCountEl.textContent =
+            `${count}${renderComplete ? '' : '+'} product${count === 1 ? '' : 's'}` +
+            (activeCategory === ORDERED ? ' ordered before' : '');
     }
 
     const empty = ensureEmptyResults();
@@ -1219,7 +1221,16 @@ categoryButtons.forEach((button, index) => {
     button.addEventListener('click', () => setActiveCategory(button.dataset.category));
 });
 
-orderedButton?.addEventListener('click', () => setActiveCategory(ORDERED));
+// Tapping the shortcut again goes back to the category you were in.
+let categoryBeforeOrdered = activeCategory;
+orderedButton?.addEventListener('click', () => {
+    if (activeCategory === ORDERED) {
+        setActiveCategory(categoryBeforeOrdered);
+    } else {
+        categoryBeforeOrdered = activeCategory;
+        setActiveCategory(ORDERED);
+    }
+});
 
 subcategoryButtons.forEach((button) => {
     button.addEventListener('click', () => setActiveSubcategory(button.dataset.subcategory));
@@ -1413,6 +1424,6 @@ loadDraft();
 updateSubcategoryOptions();
 updateTotals();
 renderProducts();
-if (orderedButton && new URLSearchParams(window.location.search).get('show') === 'ordered') {
+if (Object.keys(orderedCounts).length && new URLSearchParams(window.location.search).get('show') === 'ordered') {
     setActiveCategory(ORDERED);
 }

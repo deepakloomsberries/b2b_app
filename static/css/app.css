@@ -3186,9 +3186,10 @@ input[type="search"]::-webkit-search-cancel-button {
 /* Category rails: big photo cards you swipe through (sideways on phones). */
 .rail-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 2px 12px;
 }
 
 .rail-title {
@@ -3201,10 +3202,6 @@ input[type="search"]::-webkit-search-cancel-button {
     color: var(--text-2);
     font-size: 14.5px;
     font-weight: 600;
-}
-
-.rail-action {
-    margin-right: -8px;
 }
 
 .cat-rail {
@@ -8721,50 +8718,48 @@ a.buyer-top:hover .buyer-name {
     height: 15px;
 }
 
-/* Catalog: "Ordered before" shortcut and the hint on product cards */
-.ordered-media {
+/* Catalog: "Ordered before" shortcut (a quiet button beside "Browse all")
+   and the hint on product cards */
+.rail-actions {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 3px;
-    padding: 10px;
-    background: var(--text);
-    color: #ffffff;
-    text-align: center;
+    gap: 2px;
+    min-width: 0;
+    margin-left: auto;
+    margin-right: -8px;
 }
 
-.ordered-media .icon {
-    width: 24px;
-    height: 24px;
-    color: var(--rose);
+.ordered-toggle.active,
+.ordered-toggle.active:not(:disabled):hover {
+    --btn-bg: var(--text);
+    --btn-fg: #ffffff;
 }
 
-.ordered-count {
-    font-family: var(--font-display);
-    font-size: 38px;
-    font-weight: 700;
-    line-height: 1.05;
+/* Narrow phones: drop the two small icons so both buttons fit on one line. */
+@media (max-width: 384px) {
+    .rail-actions .button .icon {
+        display: none;
+    }
+
+    .rail-actions .button.small {
+        padding: 0 9px;
+    }
 }
 
-.ordered-caption {
-    max-width: 13ch;
-    color: rgba(255, 255, 255, 0.72);
-    font-size: 12px;
-    line-height: 1.3;
-}
+@media (max-width: 339px) {
+    .rail-head {
+        column-gap: 4px;
+    }
 
-.card-size-small .ordered-count {
-    font-size: 28px;
-}
+    .rail-actions {
+        gap: 0;
+        margin-right: -6px;
+    }
 
-.card-size-small .ordered-caption {
-    font-size: 11px;
-}
-
-.chip.ordered-chip .icon {
-    width: 15px;
-    height: 15px;
+    .rail-actions .button.small {
+        padding: 0 6px;
+        font-size: 12.5px;
+    }
 }
 
 .product-bought {
