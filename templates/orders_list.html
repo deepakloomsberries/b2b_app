@@ -114,7 +114,7 @@
                 </span>
                 <span class="cell salesman">{{ icon('user') }}<span>{{ order.submitted_by }}</span></span>
                 <span class="cell amount num">
-                    <strong>SAR {{ order.total_amount|money }}</strong>
+                    <strong>{{ settings.currency_symbol }} {{ order.total_amount|money }}</strong>
                     <small>{{ order.total_qty }} unit{{ '' if order.total_qty == 1 else 's' }}</small>
                 </span>
                 <span class="cell status">

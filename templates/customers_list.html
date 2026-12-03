@@ -6,28 +6,46 @@
 
 {% block content %}
 {% set count = customers|length %}
-{% call page_header('Buyers', subtitle=(count ~ ' buyer' ~ ('' if count == 1 else 's') ~ (' matching "' ~ query ~ '"' if query else '')), back=url_for('home')) %}
+{% set currency = settings.currency_symbol %}
+{% call page_header('Buyers', subtitle=(count ~ ' buyer' ~ ('' if count == 1 else 's')), back=url_for('home')) %}
     <a class="button small header-button" href="{{ url_for('customer_new') }}">{{ icon('user-plus') }}<span>Add buyer</span></a>
 {% endcall %}
 
-<form method="get" class="search-bar" role="search">
-    <label class="input-icon">
+{% if customers %}
+<div class="search-bar" role="search">
+    <label class="input-icon has-action">
         {{ icon('search') }}
         <span class="sr-only">Search buyers</span>
-        <input type="search" name="q" placeholder="Search by name or code" value="{{ query }}" autocomplete="off" enterkeyhint="search">
+        <input type="search" id="buyer-filter" placeholder="Search name, code, phone or city" value="{{ query }}" autocomplete="off" enterkeyhint="search">
+        <button type="button" class="icon-button small input-action" id="buyer-filter-clear" aria-label="Clear search" hidden>{{ icon('x') }}</button>
     </label>
-    {% if query %}
-        <a class="button secondary" href="{{ url_for('customers_list') }}">Clear</a>
-    {% endif %}
-</form>
+</div>
 
-{% if customers %}
-<section class="buyer-grid">
+{% set ns = namespace(needs=0, high=0, hold=0, owing=0) %}
+{% for customer in customers %}
+    {% if customer.priority_flag == 'needs_visit' %}{% set ns.needs = ns.needs + 1 %}{% endif %}
+    {% if customer.priority_flag == 'high_potential' %}{% set ns.high = ns.high + 1 %}{% endif %}
+    {% if customer.priority_flag == 'on_hold' %}{% set ns.hold = ns.hold + 1 %}{% endif %}
+    {% if (customer.outstanding_balance or 0) > 0 %}{% set ns.owing = ns.owing + 1 %}{% endif %}
+{% endfor %}
+<div class="chip-row buyer-filters" role="group" aria-label="Show">
+    <button type="button" class="chip active" data-filter="all">All <span class="chip-count">{{ count }}</span></button>
+    {% if ns.needs %}<button type="button" class="chip" data-filter="needs_visit">Needs visit <span class="chip-count">{{ ns.needs }}</span></button>{% endif %}
+    {% if ns.high %}<button type="button" class="chip" data-filter="high_potential">High potential <span class="chip-count">{{ ns.high }}</span></button>{% endif %}
+    {% if ns.owing %}<button type="button" class="chip" data-filter="owing">Has balance <span class="chip-count">{{ ns.owing }}</span></button>{% endif %}
+    {% if ns.hold %}<button type="button" class="chip" data-filter="on_hold">On hold <span class="chip-count">{{ ns.hold }}</span></button>{% endif %}
+</div>
+
+<section class="buyer-grid" id="buyer-grid">
     {% for customer in customers %}
         {% set code, display_name = split_customer_code(customer.name) %}
         {% set balance = customer.outstanding_balance or 0 %}
-        <article class="buyer-card">
-            <div class="buyer-top">
+        {% set wa = whatsapp_number(customer) %}
+        <article class="buyer-card"
+                 data-search="{{ (customer.name ~ ' ' ~ (customer.phone or '') ~ ' ' ~ (customer.city or '') ~ ' ' ~ (customer.email or ''))|lower }}"
+                 data-priority="{{ customer.priority_flag or '' }}"
+                 data-owing="{{ '1' if balance > 0 else '' }}">
+            <a class="buyer-top" href="{{ url_for('customer_detail', customer_id=customer.id) }}" aria-label="Open {{ display_name }}">
                 <span class="avatar">{{ customer.name|initials }}</span>
                 <div class="buyer-heading">
                     <h2 class="buyer-name">{{ display_name }}</h2>
@@ -42,68 +60,103 @@
                         {% endif %}
                     </div>
                 </div>
-            </div>
+                {{ icon('chevron-right', 'buyer-chevron') }}
+            </a>
 
             <dl class="buyer-facts">
                 <div>
                     <dt>Last order</dt>
-                    <dd>{{ customer.last_order_date|short_date or "No orders yet" }}</dd>
+                    <dd>{{ customer.last_order_date|short_date or "No orders yet" }}{% if customer.last_order_date %}<small>{{ currency }} {{ customer.last_order_total|money }}</small>{% endif %}</dd>
                 </div>
                 <div>
                     <dt>Outstanding</dt>
-                    <dd class="{{ 'text-danger' if balance > 0 else '' }}">SAR {{ balance|money }}</dd>
+                    <dd class="{{ 'text-danger' if balance > 0 else '' }}">{{ currency }} {{ balance|money }}</dd>
                 </div>
             </dl>
 
             <div class="buyer-actions">
                 <a class="button" href="{{ url_for('catalog', customer_id=customer.id) }}">{{ icon('cart') }}Start order</a>
                 {% if customer.phone %}
-                    <a class="icon-button solid" href="tel:{{ (customer.phone_code or '') ~ customer.phone }}" aria-label="Call {{ display_name }}">{{ icon('phone') }}</a>
+                    <a class="icon-button solid" href="tel:{{ (customer.phone_code or '') ~ customer.phone }}" aria-label="Call {{ display_name }}" title="Call">{{ icon('phone') }}</a>
+                {% endif %}
+                {% if wa %}
+                    <a class="icon-button solid" href="https://wa.me/{{ wa }}" target="_blank" rel="noopener" aria-label="WhatsApp {{ display_name }}" title="WhatsApp">{{ icon('message') }}</a>
                 {% endif %}
             </div>
-
-            <details class="buyer-details">
-                <summary>{{ icon('chevron-down') }}<span>Details</span></summary>
-                <ul class="buyer-meta">
-                    <li>{{ icon('phone') }}<span>{{ ((customer.phone_code or '') ~ ' ' ~ customer.phone) if customer.phone else "Phone not set" }}</span></li>
-                    <li>{{ icon('map-pin') }}<span>{{ customer.address or "Address not set" }}</span></li>
-                    <li>{{ icon('clock') }}<span>Last visit: {{ customer.last_visited_at|format_dt or "Not visited" }}</span></li>
-                    <li>{{ icon('receipt') }}<span>Last order value: SAR {{ customer.last_order_total|money }}</span></li>
-                </ul>
-                <form method="post" action="{{ url_for('update_customer_priority', customer_id=customer.id) }}" class="buyer-form">
-                    {% include "_csrf_field.html" %}
-                    <label class="field">
-                        <span class="field-label">Priority</span>
-                        <select name="priority_flag">
-                            <option value="" {% if not customer.priority_flag %}selected{% endif %}>No priority</option>
-                            <option value="needs_visit" {% if customer.priority_flag == "needs_visit" %}selected{% endif %}>Needs visit today</option>
-                            <option value="high_potential" {% if customer.priority_flag == "high_potential" %}selected{% endif %}>High potential</option>
-                            <option value="on_hold" {% if customer.priority_flag == "on_hold" %}selected{% endif %}>On hold</option>
-                        </select>
-                    </label>
-                    <label class="field">
-                        <span class="field-label">Outstanding balance (SAR)</span>
-                        <input type="number" step="0.01" name="outstanding_balance" value="{{ customer.outstanding_balance or 0 }}" inputmode="decimal">
-                    </label>
-                    <button type="submit" class="button small secondary">{{ icon('save') }}Save</button>
-                </form>
-                <form method="post" action="{{ url_for('customer_visit', customer_id=customer.id) }}" class="buyer-visit">
-                    {% include "_csrf_field.html" %}
-                    <button type="submit" class="button small ghost">{{ icon('check-circle') }}Mark as visited today</button>
-                </form>
-            </details>
         </article>
     {% endfor %}
 </section>
+
+<div id="buyer-no-match" hidden>
+    {% call empty_state('No buyers match', 'Try a shorter name, the account code or the city.', 'search') %}
+        <button type="button" class="button small secondary" id="buyer-show-all">Show all buyers</button>
+    {% endcall %}
+</div>
+
+<script>
+    (function () {
+        const input = document.getElementById('buyer-filter');
+        const clear = document.getElementById('buyer-filter-clear');
+        const cards = Array.from(document.querySelectorAll('#buyer-grid .buyer-card'));
+        const chips = Array.from(document.querySelectorAll('.buyer-filters .chip'));
+        const noMatch = document.getElementById('buyer-no-match');
+        const subtitle = document.querySelector('.page-subtitle');
+        const total = cards.length;
+        let filter = 'all';
+
+        const apply = () => {
+            const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+            let shown = 0;
+            cards.forEach((card) => {
+                const text = card.dataset.search;
+                const matchesText = words.every((word) => text.includes(word));
+                const matchesFilter =
+                    filter === 'all' ||
+                    (filter === 'owing' ? card.dataset.owing === '1' : card.dataset.priority === filter);
+                const show = matchesText && matchesFilter;
+                card.hidden = !show;
+                shown += show ? 1 : 0;
+            });
+            clear.hidden = !input.value;
+            noMatch.hidden = shown > 0;
+            if (subtitle) {
+                subtitle.textContent = shown === total
+                    ? `${total} buyer${total === 1 ? '' : 's'}`
+                    : `${shown} of ${total} buyers`;
+            }
+        };
+
+        input.addEventListener('input', apply);
+        input.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                input.blur();
+            }
+        });
+        clear.addEventListener('click', () => {
+            input.value = '';
+            apply();
+            input.focus();
+        });
+        chips.forEach((chip) => {
+            chip.addEventListener('click', () => {
+                filter = chip.dataset.filter;
+                chips.forEach((item) => item.classList.toggle('active', item === chip));
+                apply();
+            });
+        });
+        document.getElementById('buyer-show-all')?.addEventListener('click', () => {
+            input.value = '';
+            filter = 'all';
+            chips.forEach((item) => item.classList.toggle('active', item.dataset.filter === 'all'));
+            apply();
+        });
+        apply();
+    })();
+</script>
 {% else %}
-    {% if query %}
-        {% call empty_state('No buyers match "' ~ query ~ '"', 'Try a shorter name or the account code.', 'search') %}
-            <a class="button small secondary" href="{{ url_for('customers_list') }}">Show all buyers</a>
-        {% endcall %}
-    {% else %}
-        {% call empty_state('No buyers yet', 'Add your first buyer to start taking orders.', 'store') %}
-            <a class="button small" href="{{ url_for('customer_new') }}">{{ icon('user-plus') }}Add buyer</a>
-        {% endcall %}
-    {% endif %}
+    {% call empty_state('No buyers yet', 'Add your first buyer to start taking orders.', 'store') %}
+        <a class="button small" href="{{ url_for('customer_new') }}">{{ icon('user-plus') }}Add buyer</a>
+    {% endcall %}
 {% endif %}
 {% endblock %}

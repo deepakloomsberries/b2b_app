@@ -21,8 +21,8 @@
 {% if credit_warning %}
     <div class="warning-banner" role="alert">
         {{ icon('alert') }}
-        <span>{{ customer.name }} has an outstanding balance of SAR {{ '%.2f'|format(credit_warning.outstanding_balance) }},
-        over the SAR {{ '%.2f'|format(credit_warning.credit_limit) }} credit limit.</span>
+        <span>{{ customer.name }} has an outstanding balance of {{ settings.currency_symbol }} {{ '%.2f'|format(credit_warning.outstanding_balance) }},
+        over the {{ settings.currency_symbol }} {{ '%.2f'|format(credit_warning.credit_limit) }} credit limit.</span>
     </div>
 {% endif %}
 

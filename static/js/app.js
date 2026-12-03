@@ -180,6 +180,66 @@
         return toast;
     };
 
+    /* ---- Share a file (order PDF) through the phone's share sheet ----
+       Phones only allow sharing right after a tap, so the file is fetched
+       ahead of time (prefetchShareFile) and shared instantly on tap. Where
+       sharing files is not possible (most desktops) it is downloaded. */
+    const shareFiles = new Map();
+    const fetchShareFile = (url, filename) => {
+        if (!shareFiles.has(url)) {
+            shareFiles.set(
+                url,
+                fetch(url, { credentials: 'same-origin' })
+                    .then((response) => {
+                        if (!response.ok) {
+                            throw new Error('download failed');
+                        }
+                        return response.blob();
+                    })
+                    .then((blob) => new File([blob], filename, { type: blob.type || 'application/pdf' }))
+                    .catch((error) => {
+                        shareFiles.delete(url);
+                        throw error;
+                    })
+            );
+        }
+        return shareFiles.get(url);
+    };
+    window.prefetchShareFile = (url, filename) => {
+        if (navigator.canShare) {
+            fetchShareFile(url, filename).catch(() => {});
+        }
+    };
+    window.shareFile = async ({ url, filename, title, text }) => {
+        const download = () => {
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+        };
+        if (!navigator.canShare) {
+            download();
+            return 'downloaded';
+        }
+        try {
+            const file = await fetchShareFile(url, filename);
+            if (!navigator.canShare({ files: [file] })) {
+                download();
+                return 'downloaded';
+            }
+            await navigator.share({ files: [file], title, text });
+            return 'shared';
+        } catch (error) {
+            if (error && error.name === 'AbortError') {
+                return 'cancelled';
+            }
+            download();
+            return 'downloaded';
+        }
+    };
+
     /* ---- Pop-up layers (More sheet, notifications) ----
        Closing adds .is-closing so the CSS exit can play, then hides. */
     const reducedMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -306,11 +366,15 @@
     };
 
     let lastUnread = null;
+    const readAllButton = document.getElementById('notifications-read-all');
     const updateBadges = (count) => {
         badges.forEach((badge) => {
             badge.textContent = count > 9 ? '9+' : String(count);
             badge.hidden = count === 0;
         });
+        if (readAllButton) {
+            readAllButton.hidden = count === 0;
+        }
         if (lastUnread !== null && count > lastUnread) {
             toggles.forEach((toggle) => {
                 toggle.classList.remove('is-ringing');
@@ -451,6 +515,23 @@
             await Notification.requestPermission();
             updateDesktopButton();
         }
+    });
+
+    readAllButton?.addEventListener('click', async (event) => {
+        event.stopPropagation();
+        readAllButton.disabled = true;
+        try {
+            const response = await fetch('/notifications/read-all', {
+                method: 'POST',
+                headers: { 'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '' },
+            });
+            if (response.ok) {
+                await fetchNotifications();
+            }
+        } catch (error) {
+            /* offline: leave them unread */
+        }
+        readAllButton.disabled = false;
     });
 
     updateDesktopButton();

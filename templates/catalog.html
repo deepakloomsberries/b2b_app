@@ -33,8 +33,8 @@
 {% if credit_warning %}
     <div class="warning-banner" role="alert">
         {{ icon('alert') }}
-        <span>{{ customer.name }} has an outstanding balance of SAR {{ '%.2f'|format(credit_warning.outstanding_balance) }},
-        over the SAR {{ '%.2f'|format(credit_warning.credit_limit) }} credit limit.</span>
+        <span>{{ customer.name }} has an outstanding balance of {{ settings.currency_symbol }} {{ '%.2f'|format(credit_warning.outstanding_balance) }},
+        over the {{ settings.currency_symbol }} {{ '%.2f'|format(credit_warning.credit_limit) }} credit limit.</span>
     </div>
 {% endif %}
 
@@ -44,6 +44,20 @@
         <button type="button" class="button small ghost rail-action" id="open-category-hierarchy">{{ icon('layers') }}<span>Browse all</span></button>
     </div>
     <div class="cat-rail category-scroll" aria-label="Categories">
+        {% if ordered_counts %}
+            {% if settings.category_display == 'chips' %}
+                <button type="button" class="chip ordered-chip" id="ordered-before-chip" aria-pressed="false">{{ icon('history') }}Ordered before</button>
+            {% else %}
+                <button type="button" class="cat-card ordered-chip" id="ordered-before-chip" aria-pressed="false">
+                    <span class="cat-card-media ordered-media">
+                        {{ icon('history') }}
+                        <span class="ordered-count">{{ ordered_counts|length }}</span>
+                        <span class="ordered-caption">product{{ '' if ordered_counts|length == 1 else 's' }} this buyer ordered</span>
+                    </span>
+                    <span class="cat-card-label">Ordered before</span>
+                </button>
+            {% endif %}
+        {% endif %}
         {% for category in categories %}
             {% if settings.category_display == 'chips' %}
                 <button type="button" class="chip category-chip" data-category="{{ category }}">{{ category }}</button>
@@ -242,6 +256,7 @@
         window.catalogDraft = null;
     }
     {% endif %}
+    window.catalogOrdered = {{ ordered_counts | tojson }};
     window.catalogProducts = {{ products_json | tojson }};
     window.appSettings = {{ catalog_settings | tojson }};
 </script>

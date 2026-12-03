@@ -260,6 +260,35 @@
             {% endif %}
         </div>
 
+        <div class="panel">
+            <div class="panel-header">
+                <div><h3>Backups</h3><p>A copy of all your data, saved automatically every day.</p></div>
+                <form method="post">
+                    {{ csrf() }}{{ back_to('overview') }}
+                    <input type="hidden" name="action" value="backup_now">
+                    <button type="submit" class="button small secondary">{{ icon('save') }}<span>Back up now</span></button>
+                </form>
+            </div>
+            <ul class="status-list">
+                <li>
+                    <span class="status-led {{ 'ok' if overview.backup_last else ('off' if overview.backups_on else 'bad') }}"></span>
+                    <span>Last backup</span>
+                    <strong>{{ overview.backup_last|format_dt if overview.backup_last else 'None yet' }}</strong>
+                </li>
+                <li>
+                    <span class="status-led {{ 'ok' if overview.backups_on else 'bad' }}"></span>
+                    <span>Daily backup</span>
+                    <strong>{{ 'On' if overview.backups_on else 'Off' }}</strong>
+                </li>
+                <li>
+                    <span class="status-led off"></span>
+                    <span>Kept on the server</span>
+                    <strong>{{ overview.backup_count }} of {{ overview.backup_keep }} · {{ overview.backup_size_mb }} MB</strong>
+                </li>
+            </ul>
+            <p class="panel-note">Saved in <code>{{ overview.backup_folder }}</code>. The newest {{ overview.backup_keep }} are kept.</p>
+        </div>
+
         {% set open_steps = setup_steps|rejectattr('done')|list %}
         {% if open_steps %}
             <div class="panel">
@@ -1030,7 +1059,7 @@
         <a href="#settings/brand">Brand</a>
         <a href="#settings/catalogue">Catalogue display</a>
         <a href="#settings/orders">Orders &amp; stock</a>
-        <a href="#settings/pricing">Pricing &amp; tax</a>
+        <a href="#settings/pricing">Region, pricing &amp; tax</a>
         <a href="#settings/buyers">Buyers</a>
         <a href="#settings/documents">Quotations</a>
     </nav>
@@ -1167,9 +1196,17 @@
         <form method="post" class="panel settings-card" id="set-pricing">
             {{ csrf() }}{{ back_to('settings/pricing') }}
             <input type="hidden" name="action" value="save_settings">
-            <input type="hidden" name="settings_keys" value="currency_symbol,vat_rate,min_price_percent">
-            <div class="panel-header"><div><h3>Pricing &amp; tax</h3><p>Currency, VAT and how much salesmen may discount.</p></div></div>
+            <input type="hidden" name="settings_keys" value="currency_symbol,vat_rate,min_price_percent,timezone">
+            <div class="panel-header"><div><h3>Region, pricing &amp; tax</h3><p>Time zone, currency, VAT and how much salesmen may discount.</p></div></div>
             <div class="panel-body settings-rows">
+                <label class="setting-row">
+                    <span class="setting-text"><strong>Time zone</strong><small>Order times, “today” and monthly numbers follow this clock. It is now <strong>{{ local_clock }}</strong> there.</small></span>
+                    <select name="timezone" class="setting-select">
+                        {% for value, label in timezone_options %}
+                            <option value="{{ value }}" {% if settings.timezone == value %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
                 <label class="setting-row">
                     <span class="setting-text"><strong>Currency</strong><small>Shown next to every price, for example SAR or AED.</small></span>
                     <input type="text" name="currency_symbol" maxlength="10" value="{{ settings.currency_symbol }}" class="setting-text-input" required>
@@ -1183,7 +1220,7 @@
                     <span class="input-affix"><input type="number" name="min_price_percent" min="0" max="100" step="1" value="{{ settings.min_price_percent|round|int }}" class="setting-number" inputmode="numeric"><span>%</span></span>
                 </label>
             </div>
-            <div class="panel-footer"><button type="submit" class="button">Save pricing &amp; tax</button></div>
+            <div class="panel-footer"><button type="submit" class="button">Save region, pricing &amp; tax</button></div>
         </form>
 
         {# --- Buyers --- #}

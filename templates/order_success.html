@@ -39,6 +39,11 @@
         <div class="share-row">
             <span class="share-label">Share confirmation</span>
             <div class="share-actions">
+                <button type="button" class="button small" id="share-order-pdf"
+                        data-url="{{ url_for('order_pdf', order_number=order_number) }}"
+                        data-filename="{{ order_number }}.pdf"
+                        data-title="Order {{ order_number }}"
+                        data-text="{{ share_text }}">{{ icon('share') }}<span>Share PDF</span></button>
                 <a class="button secondary small" target="_blank" rel="noopener" href="https://wa.me/?text={{ share_text|urlencode }}">{{ icon('message') }}WhatsApp</a>
                 <a class="button secondary small" href="mailto:?subject={{ ('Order ' ~ order_number ~ ' confirmation')|urlencode }}&body={{ share_text|urlencode }}">{{ icon('mail') }}Email</a>
             </div>
@@ -46,6 +51,7 @@
 
         <div class="success-actions">
             <a class="button large" href="{{ url_for('customers_list') }}">{{ icon('plus') }}New order</a>
+            {% if customer_id %}<a class="button large secondary" href="{{ url_for('customer_detail', customer_id=customer_id) }}">{{ icon('store') }}Back to buyer</a>{% endif %}
             <a class="button large secondary" href="{{ url_for('orders_list') }}" id="view-orders-link" data-mobile-href="{{ url_for('orders_mobile') }}">{{ icon('receipt') }}View orders</a>
         </div>
     </div>
@@ -61,6 +67,19 @@
             /* storage unavailable */
         }
         {% endif %}
+
+        const shareButton = document.getElementById('share-order-pdf');
+        if (shareButton) {
+            window.prefetchShareFile?.(shareButton.dataset.url, shareButton.dataset.filename);
+            shareButton.addEventListener('click', () => {
+                window.shareFile({
+                    url: shareButton.dataset.url,
+                    filename: shareButton.dataset.filename,
+                    title: shareButton.dataset.title,
+                    text: shareButton.dataset.text,
+                });
+            });
+        }
 
         const ordersLink = document.getElementById('view-orders-link');
         if (ordersLink && window.matchMedia('(max-width: 1023px)').matches) {

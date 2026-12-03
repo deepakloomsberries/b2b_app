@@ -14,6 +14,7 @@ import re
 
 from flask import g, has_request_context
 
+import timeutil
 from db import get_db
 
 
@@ -49,6 +50,8 @@ SETTINGS = {
     "show_cash_price": {"type": "bool", "default": True},
     "show_stock_to_customers": {"type": "bool", "default": True},
     "low_stock_threshold": {"type": "int", "default": 5, "min": 0, "max": 9999},
+    # --- Region ----------------------------------------------------------------
+    "timezone": {"type": "choice", "default": timeutil.DEFAULT_TIMEZONE, "choices": list(timeutil.TIMEZONES)},
     # --- Orders & stock -------------------------------------------------------
     "reservation_mode": {"type": "bool", "default": True},
     "allow_oversell": {"type": "bool", "default": False},
@@ -136,6 +139,8 @@ def load_settings(refresh=False):
     if not values["brand_name"].strip():
         values["brand_name"] = default_brand_name()
     values["brand_name_is_default"] = not stored.get("brand_name", "").strip()
+    # Internal: bumped whenever the catalogue changes (see invalidate_catalog_cache).
+    values["catalog_version"] = stored.get("catalog_version", "0")
     values["buyer_group_options"] = [
         (label.strip().lower(), label.strip()) for label in values["buyer_groups"]
     ]

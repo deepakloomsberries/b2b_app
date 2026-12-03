@@ -52,7 +52,7 @@
                     {% endif %}
                     <div>
                         <div class="title">{{ product.title|product_title(product.sku) }}</div>
-                        <div class="meta">SKU {{ product.sku }} · SAR {{ product.price|money }}</div>
+                        <div class="meta">SKU {{ product.sku }} · {{ settings.currency_symbol }} {{ product.price|money }}</div>
                     </div>
                     <div class="admin-item-actions">
                         {% if product.is_active %}

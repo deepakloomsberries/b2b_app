@@ -22,7 +22,7 @@
 {%- set role = (user or {}).get('role', 'user') -%}
 {%- set role_label = {'admin': 'Admin', 'warehouse': 'Warehouse', 'user': 'Salesman'}.get(role, role|capitalize) -%}
 {%- set ep = request.endpoint or '' -%}
-{%- if ep in ['customers_list', 'customer_new', 'catalog', 'catalog_resume', 'review_order', 'place_order'] -%}
+{%- if ep in ['customers_list', 'customer_new', 'customer_detail', 'catalog', 'catalog_resume', 'review_order', 'place_order'] -%}
     {%- set section = 'buyers' -%}
 {%- elif ep in ['orders_list', 'orders_mobile'] -%}
     {%- set section = 'orders' -%}
@@ -132,6 +132,7 @@
                 <h2>Notifications</h2>
                 <p>Updates for your account</p>
             </div>
+            <button type="button" class="button small ghost" id="notifications-read-all" hidden>Mark all read</button>
             <button type="button" class="icon-button small notification-close" aria-label="Close notifications">{{ icon('x') }}</button>
         </div>
         <ul class="notification-list" id="notification-list"></ul>

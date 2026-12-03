@@ -7,6 +7,9 @@ from gspread.exceptions import WorksheetNotFound
 from db import get_db, now_iso
 
 
+SHEETS_TIMEOUT_SECONDS = 12
+
+
 def _sheet_safe(value):
     """Prefix values that could be read as spreadsheet formulas (=, +, -, @) so
     exported rows can't execute formulas when opened with USER_ENTERED input."""
@@ -20,7 +23,15 @@ def get_gspread_client():
     creds_path = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON")
     if not creds_path or not os.path.exists(creds_path):
         return None
-    return gspread.service_account(filename=creds_path)
+    client = gspread.service_account(filename=creds_path)
+    # Without a timeout a stalled connection to Google would hold the order
+    # request (and its web worker) until the server kills it. The order is
+    # already saved; a timed-out export is marked failed and retried later.
+    try:
+        client.set_timeout(SHEETS_TIMEOUT_SECONDS)
+    except AttributeError:  # very old gspread
+        pass
+    return client
 
 
 def sync_stock_from_sheet():

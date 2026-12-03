@@ -114,10 +114,41 @@
                 <div><dt>VAT (${(vatRate * 100).toFixed(1)}%)</dt><dd>${currency} ${money(vat)}</dd></div>
                 <div class="total"><dt>Total</dt><dd>${currency} ${money(subtotal + vat)}</dd></div>
             </dl>` : ''}
-            ${data.download_url ? `
             <div class="order-detail-actions">
-                <a class="button secondary" href="${esc(data.download_url)}" data-no-progress>${icon('download')}Download CSV</a>
-            </div>` : ''}`;
+                ${data.reorder_url && items.length ? `<button type="button" class="button" data-reorder>${icon('refresh')}<span>Order again</span></button>` : ''}
+                ${data.pdf_url ? `<button type="button" class="button secondary" data-share-pdf>${icon('share')}<span>Share PDF</span></button>` : ''}
+                ${data.download_url ? `<a class="button ghost" href="${esc(data.download_url)}" data-no-progress>${icon('download')}<span>CSV</span></a>` : ''}
+            </div>
+            ${data.customer_url ? `<a class="order-detail-buyer-link" href="${esc(data.customer_url)}">Open ${esc(data.customer_name || 'buyer')}${icon('chevron-right')}</a>` : ''}`;
+
+        const pdfName = `${data.order_number}.pdf`;
+        if (data.pdf_url && window.prefetchShareFile) {
+            window.prefetchShareFile(data.pdf_url, pdfName);
+        }
+        contentEl.querySelector('[data-share-pdf]')?.addEventListener('click', () => {
+            window.shareFile({
+                url: data.pdf_url,
+                filename: pdfName,
+                title: `Order ${data.order_number}`,
+                text: `Order ${data.order_number} - ${data.customer_name || ''} - ${data.currency || ''} ${money(subtotal + vat)}`,
+            });
+        });
+        contentEl.querySelector('[data-reorder]')?.addEventListener('click', () => {
+            const buyer = data.customer_name || 'this buyer';
+            if (!window.confirm(`Start a cart for ${buyer} with the items from ${data.order_number}? A saved cart for this buyer is replaced.`)) {
+                return;
+            }
+            const form = document.createElement('form');
+            form.method = 'post';
+            form.action = data.reorder_url;
+            const token = document.createElement('input');
+            token.type = 'hidden';
+            token.name = 'csrf_token';
+            token.value = document.querySelector('meta[name="csrf-token"]')?.content || '';
+            form.appendChild(token);
+            document.body.appendChild(form);
+            form.submit();
+        });
     };
 
     const showOrder = async (orderNumber) => {

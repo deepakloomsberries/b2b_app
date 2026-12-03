@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_header, empty_state with context %}
+
+{% set code, display_name = split_customer_code(customer.name) %}
+{% block title %}{{ display_name }} · {{ brand_name }} Sales{% endblock %}
+{% block body_class %}buyer-page{% endblock %}
+
+{% block content %}
+{% set currency = settings.currency_symbol %}
+{% set balance = customer.outstanding_balance or 0 %}
+{% set wa = whatsapp_number(customer) %}
+{% set directions = maps_url(customer) %}
+{% set is_admin = session.get('user', {}).get('role') == 'admin' %}
+{% call page_header(display_name, subtitle=((code ~ ' · ') if code else '') ~ (customer.city or 'No city set'), back=url_for('customers_list'), back_label='Back to buyers') %}{% endcall %}
+
+{% if credit_warning %}
+    <div class="warning-banner" role="alert">
+        {{ icon('alert') }}
+        <span>Outstanding balance of {{ currency }} {{ credit_warning.outstanding_balance|money }} is over the {{ currency }} {{ credit_warning.credit_limit|money }} credit limit.</span>
+    </div>
+{% endif %}
+
+<div class="buyer-hero">
+    <div class="buyer-hero-actions">
+        <a class="button large" href="{{ url_for('catalog', customer_id=customer.id) }}">{{ icon('cart') }}<span>{{ 'Continue order' if draft else 'New order' }}</span></a>
+        {% if last_order %}
+            <form method="post" action="{{ url_for('reorder', order_number=last_order.order_number) }}"
+                  {% if draft %}data-confirm="Replace the saved cart for this buyer with the items from {{ last_order.order_number }}?"{% endif %}>
+                {% include "_csrf_field.html" %}
+                <button type="submit" class="button large secondary">{{ icon('refresh') }}<span>Repeat last order</span></button>
+            </form>
+        {% endif %}
+    </div>
+    {% if draft %}
+        <p class="buyer-draft-note">{{ icon('file-text') }}<span>Saved cart with {{ draft_units }} unit{{ '' if draft_units == 1 else 's' }}, last changed {{ draft.updated_at|format_dt }}.</span></p>
+    {% endif %}
+    <div class="contact-actions">
+        {% if customer.phone %}
+            <a class="contact-action" href="tel:{{ (customer.phone_code or '') ~ customer.phone }}">{{ icon('phone') }}<span>Call</span></a>
+        {% endif %}
+        {% if wa %}
+            <a class="contact-action" href="https://wa.me/{{ wa }}" target="_blank" rel="noopener">{{ icon('message') }}<span>WhatsApp</span></a>
+        {% endif %}
+        {% if customer.email %}
+            <a class="contact-action" href="mailto:{{ customer.email }}">{{ icon('mail') }}<span>Email</span></a>
+        {% endif %}
+        {% if directions %}
+            <a class="contact-action" href="{{ directions }}" target="_blank" rel="noopener">{{ icon('navigation') }}<span>Directions</span></a>
+        {% endif %}
+    </div>
+</div>
+
+<section class="stat-strip" aria-label="Summary">
+    <div class="stat-strip-item">
+        <span class="stat-label">Outstanding</span>
+        <span class="stat-value {{ 'text-danger' if balance > 0 else '' }}"><small>{{ currency }}</small> {{ balance|money }}</span>
+    </div>
+    <div class="stat-strip-item">
+        <span class="stat-label">Orders</span>
+        <span class="stat-value">{{ order_count }}</span>
+    </div>
+    <div class="stat-strip-item">
+        <span class="stat-label">Total ordered</span>
+        <span class="stat-value"><small>{{ currency }}</small> {{ lifetime_revenue|money }}</span>
+    </div>
+    <div class="stat-strip-item">
+        <span class="stat-label">Last order</span>
+        <span class="stat-value stat-value-text">{{ last_order.created_at|short_date if last_order else 'None yet' }}</span>
+    </div>
+</section>
+
+<div class="buyer-columns">
+    <div class="buyer-main">
+        <section class="panel">
+            <div class="panel-header">
+                <div><h2>Orders</h2><p>{{ 'Most recent first. Tap one to see its items.' if orders else 'Nothing ordered yet.' }}</p></div>
+            </div>
+            <div class="panel-body">
+                {% if orders %}
+                    <ul class="history-list">
+                        {% for order in orders %}
+                            <li>
+                                <button type="button" class="history-row view-order" data-order-number="{{ order.order_number }}">
+                                    <span class="history-main">
+                                        <strong class="order-number">{{ order.order_number }}</strong>
+                                        <small>{{ order.created_at|format_dt }}{% if order.submitted_by %} · {{ order.submitted_by }}{% endif %}</small>
+                                    </span>
+                                    <span class="history-side">
+                                        <strong>{{ currency }} {{ order.total_amount|money }}</strong>
+                                        <span class="status-pill {{ order.order_status }}">{{ order.order_status }}</span>
+                                    </span>
+                                    {{ icon('chevron-right', 'history-chevron') }}
+                                </button>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                    {% if order_count > orders|length %}
+                        <p class="panel-note">Showing the latest {{ orders|length }} of {{ order_count }} orders.</p>
+                    {% endif %}
+                {% else %}
+                    {% call empty_state('No orders yet', 'The first order for this buyer will show up here.', 'receipt') %}
+                        <a class="button small" href="{{ url_for('catalog', customer_id=customer.id) }}">{{ icon('cart') }}Start order</a>
+                    {% endcall %}
+                {% endif %}
+            </div>
+        </section>
+
+        {% if top_items %}
+            <section class="panel">
+                <div class="panel-header">
+                    <div><h2>Usually orders</h2><p>The products this buyer orders most often.</p></div>
+                    <a class="button small secondary" href="{{ url_for('catalog', customer_id=customer.id, show='ordered') }}">{{ icon('cart') }}<span>Order these</span></a>
+                </div>
+                <div class="panel-body">
+                    <ul class="usual-list">
+                        {% for item in top_items %}
+                            {% set parts = product_parts(item.title, item.sku) %}
+                            <li class="{{ '' if item.is_active else 'is-gone' }}">
+                                <span class="usual-thumb">
+                                    {% if item.image_url %}<img src="{{ item.image_url }}" alt="" loading="lazy" decoding="async">{% else %}{{ icon('image') }}{% endif %}
+                                </span>
+                                <span class="usual-text">
+                                    <strong>{{ parts.name }}</strong>
+                                    <small>{% if parts.details %}{{ parts.details }} · {% endif %}SKU {{ item.sku }}{% if not item.is_active %} · no longer in catalogue{% endif %}</small>
+                                </span>
+                                <span class="usual-count">
+                                    <strong>{{ item.qty }}</strong>
+                                    <small>in {{ item.times }} order{{ '' if item.times == 1 else 's' }}</small>
+                                </span>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </section>
+        {% endif %}
+    </div>
+
+    <aside class="buyer-side">
+        <section class="panel">
+            <div class="panel-header">
+                <div><h2>Details</h2></div>
+                {% if is_admin %}<a class="button small ghost" href="{{ url_for('admin') }}#customers">{{ icon('pencil') }}<span>Edit</span></a>{% endif %}
+            </div>
+            <div class="panel-body">
+                <ul class="buyer-meta">
+                    <li>{{ icon('phone') }}<span>{{ ((customer.phone_code or '') ~ ' ' ~ customer.phone) if customer.phone else "Phone not set" }}</span></li>
+                    {% if customer.email %}<li>{{ icon('mail') }}<span>{{ customer.email }}</span></li>{% endif %}
+                    <li>{{ icon('map-pin') }}<span>{{ [customer.address, customer.city, customer.state, customer.country]|select|join(', ') or "Address not set" }}</span></li>
+                    {% if customer.buyer_group %}<li>{{ icon('users') }}<span>{{ customer.buyer_group|capitalize }} group</span></li>{% endif %}
+                    <li>{{ icon('clock') }}<span>Last visit: {{ customer.last_visited_at|format_dt or "not recorded" }}</span></li>
+                </ul>
+                <form method="post" action="{{ url_for('customer_visit', customer_id=customer.id) }}" class="buyer-visit">
+                    {% include "_csrf_field.html" %}
+                    <button type="submit" class="button small secondary wide">{{ icon('check-circle') }}<span>Mark as visited today</span></button>
+                </form>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-header"><div><h2>Priority &amp; balance</h2></div></div>
+            <div class="panel-body">
+                <form method="post" action="{{ url_for('update_customer_priority', customer_id=customer.id) }}" class="buyer-form">
+                    {% include "_csrf_field.html" %}
+                    <label class="field">
+                        <span class="field-label">Priority</span>
+                        <select name="priority_flag">
+                            <option value="" {% if not customer.priority_flag %}selected{% endif %}>No priority</option>
+                            <option value="needs_visit" {% if customer.priority_flag == "needs_visit" %}selected{% endif %}>Needs visit today</option>
+                            <option value="high_potential" {% if customer.priority_flag == "high_potential" %}selected{% endif %}>High potential</option>
+                            <option value="on_hold" {% if customer.priority_flag == "on_hold" %}selected{% endif %}>On hold</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span class="field-label">Outstanding balance ({{ currency }})</span>
+                        <input type="number" step="0.01" name="outstanding_balance" value="{{ customer.outstanding_balance or 0 }}" inputmode="decimal">
+                    </label>
+                    <button type="submit" class="button small secondary">{{ icon('save') }}<span>Save</span></button>
+                </form>
+            </div>
+        </section>
+    </aside>
+</div>
+
+{% include "_order_detail_modal.html" %}
+{% endblock %}

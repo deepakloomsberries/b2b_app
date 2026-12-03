@@ -22,6 +22,7 @@ def app_module(tmp_path, monkeypatch):
     monkeypatch.setenv("ADMIN_USERNAME", "admin")
     monkeypatch.setenv("ADMIN_PASSWORD", "Adminpass123!")
     monkeypatch.delenv("GOOGLE_SERVICE_ACCOUNT_JSON", raising=False)
+    monkeypatch.setenv("AUTO_BACKUP", "off")  # tests that need it turn it on
 
     import app as appmod
 

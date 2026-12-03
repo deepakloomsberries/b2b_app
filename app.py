@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import io
 import mimetypes
 import secrets
@@ -9,7 +10,7 @@ import random
 import re
 import time
 import urllib.request
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 from datetime import datetime, timedelta
 
 from dotenv import load_dotenv
@@ -39,13 +40,16 @@ from reportlab.platypus import (
     Table,
     TableStyle,
 )
+from flask.sessions import SecureCookieSessionInterface
 from werkzeug.security import check_password_hash, generate_password_hash
 from openpyxl import load_workbook
 
 from db import get_db, init_db, now_iso, set_setting
 import app_settings as settings_registry
 from app_settings import load_settings
+import backups
 import google_sheets
+import timeutil
 
 load_dotenv()
 
@@ -64,12 +68,30 @@ if not _secret_key:
 app.secret_key = _secret_key
 app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024  # catalogue files and pictures
 app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_REFRESH_EACH_REQUEST"] = True
 app.config["SESSION_PERMANENT"] = True
 app.permanent_session_lifetime = timedelta(days=30)
 
+
+
+def request_is_https():
+    forwarded = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+    return request.is_secure or forwarded == "https"
+
+
+class _SessionInterface(SecureCookieSessionInterface):
+    """Marks the login cookie Secure whenever the page was loaded over https
+    (directly or behind the web server), without breaking plain-http local use."""
+
+    def get_cookie_secure(self, app):  # noqa: ARG002
+        return request_is_https()
+
+
+app.session_interface = _SessionInterface()
+
 _db_initialized = False
-_catalog_cache = {"timestamp": 0, "data": None}
+_catalog_cache = {"timestamp": 0, "data": None, "version": None}
 _CATALOG_CACHE_TTL = 120
 
 
@@ -112,16 +134,72 @@ def setup_database():
         _db_initialized = True
 
 
+def daily_housekeeping():
+    """Runs once a day after the backup: clear out old, already-seen clutter."""
+    cutoff = (datetime.utcnow() - timedelta(days=90)).isoformat()
+    with get_db() as conn:
+        conn.execute(
+            "DELETE FROM notification_reads WHERE notification_id IN "
+            "(SELECT id FROM notifications WHERE created_at < ?)",
+            (cutoff,),
+        )
+        conn.execute("DELETE FROM notifications WHERE created_at < ?", (cutoff,))
+        conn.execute(
+            "DELETE FROM login_attempts WHERE last_attempt_at < ?",
+            ((datetime.utcnow() - timedelta(days=7)).isoformat(),),
+        )
+        conn.commit()
+
+
+@app.before_request
+def daily_backup():
+    if request.endpoint in {"static", "service_worker"}:
+        return None
+    try:
+        backups.ensure_daily_backup(local_now().strftime("%Y-%m-%d"), after=daily_housekeeping)
+    except Exception as exc:  # noqa: BLE001 - a backup problem must never block the app
+        print(f"[backup] could not start: {exc}", flush=True)
+    return None
+
+
 @app.before_request
 def require_login():
     open_endpoints = {"login", "static", "service_worker"}
     if request.endpoint in open_endpoints or request.endpoint is None:
         return None
-    if not session.get("user"):
+    user = session.get("user")
+    if not user:
         return redirect(url_for("login"))
+    # The login cookie lasts 30 days, so check it against the user record on
+    # every request: a deleted user or a changed password signs the device
+    # out, and a role change applies immediately.
+    with get_db() as conn:
+        record = conn.execute(
+            "SELECT id, name, role, password FROM users WHERE id = ?", (user.get("id"),)
+        ).fetchone()
+    stamp = password_stamp(record["password"]) if record else None
+    if not record or (user.get("pw") and user["pw"] != stamp):
+        session.clear()
+        flash("Please sign in again.", "info")
+        return redirect(url_for("login"))
+    session["user"] = session_user(record)
     session.permanent = True
     session.modified = True
     return None
+
+
+def password_stamp(stored_password):
+    """Short fingerprint of the stored password hash, kept in the session."""
+    return hashlib.sha256((stored_password or "").encode("utf-8")).hexdigest()[:16]
+
+
+def session_user(record):
+    return {
+        "id": record["id"],
+        "name": record["name"],
+        "role": normalize_user_role(record["role"]),
+        "pw": password_stamp(record["password"]),
+    }
 
 
 CSRF_SESSION_KEY = "_csrf_token"
@@ -209,6 +287,7 @@ def normalize_user_role(role):
     return normalized if normalized in {"user", "warehouse", "admin"} else "user"
 
 
+MIN_PASSWORD_LENGTH = 6
 LOGIN_MAX_ATTEMPTS = 5
 LOGIN_LOCKOUT_MINUTES = 15
 
@@ -365,30 +444,52 @@ def get_credit_warning(customer):
     }
 
 
+def app_tz():
+    """The business time zone (Admin > Settings); times are stored in UTC."""
+    return timeutil.get_tz(load_settings()["timezone"])
+
+
+def local_now():
+    return timeutil.local_now(app_tz())
+
+
+def to_local(value):
+    """Stored UTC timestamp -> aware datetime in the business time zone."""
+    return timeutil.to_local(value, app_tz())
+
+
+def created_between(column, start_day, end_day):
+    """SQL filter + params for rows created on local days start..end (inclusive)."""
+    start_sql, end_sql = timeutil.utc_range(start_day, end_day, app_tz())
+    ts = timeutil.SQL_TS.format(col=column)
+    clauses, params = [], []
+    if start_sql:
+        clauses.append(f"{ts} >= ?")
+        params.append(start_sql)
+    if end_sql:
+        clauses.append(f"{ts} < ?")
+        params.append(end_sql)
+    return clauses, params
+
+
+def created_this_month(column):
+    start_sql, end_sql = timeutil.month_range(app_tz())
+    ts = timeutil.SQL_TS.format(col=column)
+    return f"{ts} >= ? AND {ts} < ?", [start_sql, end_sql]
+
+
 def format_datetime(value):
     if not value:
         return ""
-    try:
-        cleaned = str(value).strip()
-        if cleaned.endswith("Z"):
-            cleaned = cleaned[:-1]
-        dt = datetime.fromisoformat(cleaned)
-        return dt.strftime("%d %b %Y, %I:%M %p")
-    except ValueError:
-        return str(value)
+    local = to_local(value)
+    return local.strftime("%d %b %Y, %I:%M %p") if local else str(value)
 
 
 def format_date(value):
     if not value:
         return ""
-    try:
-        cleaned = str(value).strip()
-        if cleaned.endswith("Z"):
-            cleaned = cleaned[:-1]
-        dt = datetime.fromisoformat(cleaned)
-        return dt.strftime("%d-%B-%Y")
-    except ValueError:
-        return str(value)
+    local = to_local(value)
+    return local.strftime("%d-%B-%Y") if local else str(value)
 
 
 def has_recent_duplicate_order(conn, customer_id, submitter_name, valid_items, cutoff_iso):
@@ -416,6 +517,30 @@ def has_recent_duplicate_order(conn, customer_id, submitter_name, valid_items, c
     return None
 
 
+def timezone_options():
+    """(name, 'Saudi Arabia (Riyadh) · UTC+3') pairs for the Settings select."""
+    options = []
+    for name, (label, _fallback) in timeutil.TIMEZONES.items():
+        offset = timeutil.local_now(timeutil.get_tz(name)).utcoffset() or timedelta(0)
+        minutes = int(offset.total_seconds() // 60)
+        sign = "+" if minutes >= 0 else "-"
+        hours, rest = divmod(abs(minutes), 60)
+        text = f"UTC{sign}{hours}" + (f":{rest:02d}" if rest else "")
+        options.append((name, label if name == "UTC" else f"{label} · {text}"))
+    return options
+
+
+def export_timestamp(value):
+    """Order time for CSV exports: local, spreadsheet-friendly."""
+    local = to_local(value)
+    return local.strftime("%Y-%m-%d %H:%M") if local else (value or "")
+
+
+def utc_iso_z(value):
+    parsed = timeutil.parse_utc(value)
+    return parsed.strftime("%Y-%m-%dT%H:%M:%SZ") if parsed else ""
+
+
 app.add_template_filter(format_datetime, "format_dt")
 app.add_template_filter(format_date, "format_date")
 
@@ -432,13 +557,8 @@ def format_short_date(value):
     """ISO timestamp -> '03 Dec 2026'."""
     if not value:
         return ""
-    try:
-        cleaned = str(value).strip()
-        if cleaned.endswith("Z"):
-            cleaned = cleaned[:-1]
-        return datetime.fromisoformat(cleaned).strftime("%d %b %Y")
-    except ValueError:
-        return str(value)
+    local = to_local(value)
+    return local.strftime("%d %b %Y") if local else str(value)
 
 
 _CUSTOMER_CODE_RE = re.compile(r"^\s*([A-Za-z]{1,4}\d{2,8})\s*[-–:]\s*(.+)$")
@@ -528,6 +648,7 @@ def inject_app_settings():
         )
         settings["brand_name"] = settings_registry.default_brand_name()
         settings["buyer_group_options"] = [("default", "Default"), ("premium", "Premium")]
+        settings["catalog_version"] = "0"
     return {"settings": settings, "brand_name": settings["brand_name"]}
 
 
@@ -695,7 +816,7 @@ def user_email_exists(email):
 
 
 def generate_order_number(conn):
-    date_part = datetime.utcnow().strftime("%Y%m%d")
+    date_part = local_now().strftime("%Y%m%d")
     prefix = load_settings()["order_number_prefix"] or "ORD"
     while True:
         suffix = f"{random.randint(0, 9999):04d}"
@@ -707,10 +828,29 @@ def generate_order_number(conn):
             return order_number
 
 
+def invalidate_catalog_cache():
+    """Call after anything that changes the catalogue. Bumps a version stored
+    in the database, so every web worker (not just this one) rebuilds."""
+    _catalog_cache["timestamp"] = 0
+    _catalog_cache["data"] = None
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('catalog_version', '1') "
+            "ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1"
+        )
+        conn.commit()
+    settings_registry.invalidate()
+
+
 def get_cached_catalog_data():
     now = time.time()
+    version = load_settings()["catalog_version"]
     cached = _catalog_cache.get("data")
-    if cached and now - _catalog_cache["timestamp"] < _CATALOG_CACHE_TTL:
+    if (
+        cached
+        and _catalog_cache.get("version") == version
+        and now - _catalog_cache["timestamp"] < _CATALOG_CACHE_TTL
+    ):
         return cached
 
     reservation_mode = load_settings()["reservation_mode"]
@@ -796,6 +936,7 @@ def get_cached_catalog_data():
     }
     _catalog_cache["timestamp"] = now
     _catalog_cache["data"] = data
+    _catalog_cache["version"] = version
     return data
 
 
@@ -803,28 +944,19 @@ def get_cached_catalog_data():
 def home():
     if not session.get("user"):
         return redirect(url_for("login"))
-    query = request.args.get("q", "").strip()
     with get_db() as conn:
-        if query:
-            customers = conn.execute(
-                "SELECT * FROM customers WHERE name LIKE ? ORDER BY name",
-                (f"%{query}%",),
-            ).fetchall()
-        else:
-            customers = conn.execute("SELECT * FROM customers ORDER BY name").fetchall()
-
         total_buyers = conn.execute("SELECT COUNT(*) FROM customers").fetchone()[0]
         draft_orders = conn.execute("SELECT COUNT(*) FROM drafts").fetchone()[0]
-        month_prefix = datetime.utcnow().strftime("%Y-%m")
+        month_sql, month_params = created_this_month("o.created_at")
         orders_this_month = conn.execute(
-            "SELECT COUNT(*) FROM orders WHERE created_at LIKE ?",
-            (f"{month_prefix}%",),
+            f"SELECT COUNT(*) FROM orders o WHERE {month_sql}",
+            month_params,
         ).fetchone()[0]
         revenue_row = conn.execute(
             "SELECT SUM(oi.price_snapshot * oi.qty) AS total_revenue "
             "FROM orders o JOIN order_items oi ON o.id = oi.order_id "
-            "WHERE o.created_at LIKE ?",
-            (f"{month_prefix}%",),
+            f"WHERE {month_sql}",
+            month_params,
         ).fetchone()
         revenue_this_month = revenue_row["total_revenue"] or 0
 
@@ -878,8 +1010,6 @@ def home():
 
     return render_template(
         "home_select_customer.html",
-        customers=customers,
-        query=query,
         total_buyers=total_buyers,
         draft_orders=draft_orders,
         orders_this_month=orders_this_month,
@@ -908,17 +1038,16 @@ def login():
             if locked_until:
                 flash(
                     "Too many failed attempts. Try again after "
-                    f"{locked_until.strftime('%H:%M UTC')}.",
+                    f"{to_local(locked_until).strftime('%I:%M %p').lstrip('0')}.",
                     "error",
                 )
                 return render_template("login.html")
             if user and verify_password(conn, user, password):
                 clear_login_attempts(conn, identifier)
-                session["user"] = {
-                    "id": user["id"],
-                    "name": user["name"],
-                    "role": normalize_user_role(user["role"]),
-                }
+                # Re-read: verify_password may have upgraded a legacy password.
+                user = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+                session.clear()
+                session["user"] = session_user(user)
                 session.permanent = True
                 return redirect(url_for("home"))
             register_failed_login(conn, identifier)
@@ -959,8 +1088,10 @@ def notifications_feed():
             "message": row["message"],
             "priority": row["priority"],
             "action_url": row["action_url"],
-            "created_at": row["created_at"],
-            "expires_at": row["expires_at"],
+            # "Z" tells the browser these are UTC, so "5 min ago" is right in
+            # every time zone.
+            "created_at": utc_iso_z(row["created_at"]),
+            "expires_at": utc_iso_z(row["expires_at"]),
             "audience_role": row["audience_role"],
             "is_read": bool(row["is_read"]),
         }
@@ -988,11 +1119,28 @@ def mark_notification_read():
     return jsonify({"status": "ok"})
 
 
+@app.route("/notifications/read-all", methods=["POST"])
+def mark_all_notifications_read():
+    user = session.get("user")
+    with get_db() as conn:
+        rows = get_active_notifications(
+            conn,
+            normalize_user_role(user.get("role", "user")),
+            user.get("name", "Unknown"),
+            limit=500,
+        )
+        conn.executemany(
+            "INSERT OR IGNORE INTO notification_reads (notification_id, reader_name, read_at) "
+            "VALUES (?, ?, ?)",
+            [(row["id"], user.get("name", "Unknown"), now_iso()) for row in rows if not row["is_read"]],
+        )
+        conn.commit()
+    return jsonify({"status": "ok"})
+
+
 @app.route("/customers")
 def customers_list():
     query = request.args.get("q", "").strip()
-    where_clause = "WHERE c.name LIKE ?" if query else ""
-    params = (f"%{query}%",) if query else ()
     with get_db() as conn:
         rows = conn.execute(
             "SELECT c.*, lo.created_at AS last_order_date, "
@@ -1007,9 +1155,7 @@ def customers_list():
             "  SELECT order_id, SUM(qty * price_snapshot) AS total "
             "  FROM order_items GROUP BY order_id"
             ") t ON t.order_id = lo.id "
-            f"{where_clause} "
-            "ORDER BY c.name",
-            params,
+            "ORDER BY c.name"
         ).fetchall()
     credit_limit = load_settings()["credit_limit"]
     enriched_customers = []
@@ -1071,10 +1217,108 @@ def customer_new():
                     outstanding_balance,
                 ),
             )
+            new_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
             conn.commit()
-        flash("Customer created.", "success")
-        return redirect(url_for("customers_list"))
+        flash("Buyer added.", "success")
+        return redirect(url_for("customer_detail", customer_id=new_id))
     return render_template("customer_new.html")
+
+
+def whatsapp_number(customer):
+    """Digits for a wa.me link: country code + number without its leading 0."""
+    code = re.sub(r"\D", "", str(customer["phone_code"] or ""))
+    phone = re.sub(r"\D", "", str(customer["phone"] or ""))
+    if not phone:
+        return ""
+    if code and phone.startswith(code) and len(phone) > len(code) + 6:
+        return phone
+    return code + phone.lstrip("0")
+
+
+def maps_url(customer):
+    latitude = str(customer["latitude"] or "").strip()
+    longitude = str(customer["longitude"] or "").strip()
+    if latitude and longitude:
+        query = f"{latitude},{longitude}"
+    else:
+        query = ", ".join(
+            part.strip()
+            for part in (customer["address"], customer["city"], customer["country"])
+            if part and part.strip()
+        )
+    return f"https://www.google.com/maps/search/?api=1&query={quote(query)}" if query else ""
+
+
+app.jinja_env.globals["whatsapp_number"] = whatsapp_number
+app.jinja_env.globals["maps_url"] = maps_url
+
+_NOT_CANCELLED = "COALESCE(o.order_status, 'submitted') != 'cancelled'"
+_PRODUCT_IMAGE = "COALESCE(p.image_url, p.image_url_1, p.image_url_2, p.image_url_3, p.image_url_4)"
+
+
+@app.route("/customers/<int:customer_id>")
+def customer_detail(customer_id):
+    """One buyer: contact, balance, order history and what they usually buy."""
+    with get_db() as conn:
+        customer = conn.execute("SELECT * FROM customers WHERE id = ?", (customer_id,)).fetchone()
+        if not customer:
+            flash("Buyer not found.", "error")
+            return redirect(url_for("customers_list"))
+        orders = conn.execute(
+            "SELECT o.order_number, o.created_at, "
+            "COALESCE(o.order_status, 'submitted') AS order_status, "
+            "COALESCE(o.submitted_by, '') AS submitted_by, "
+            "COALESCE(SUM(oi.price_snapshot * oi.qty), 0) AS total_amount, "
+            "COALESCE(SUM(oi.qty), 0) AS total_qty "
+            "FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id "
+            "WHERE o.customer_id = ? GROUP BY o.id ORDER BY o.created_at DESC LIMIT 30",
+            (customer_id,),
+        ).fetchall()
+        totals = conn.execute(
+            "SELECT COUNT(DISTINCT o.id) AS orders, "
+            "COALESCE(SUM(oi.price_snapshot * oi.qty), 0) AS revenue "
+            "FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id "
+            f"WHERE o.customer_id = ? AND {_NOT_CANCELLED}",
+            (customer_id,),
+        ).fetchone()
+        top_items = conn.execute(
+            "SELECT oi.sku, MAX(oi.title_snapshot) AS title, SUM(oi.qty) AS qty, "
+            "COUNT(DISTINCT o.id) AS times, MAX(o.created_at) AS last_ordered, "
+            f"{_PRODUCT_IMAGE} AS image_url, p.is_active AS is_active "
+            "FROM order_items oi JOIN orders o ON o.id = oi.order_id "
+            "LEFT JOIN products p ON p.sku = oi.sku "
+            f"WHERE o.customer_id = ? AND {_NOT_CANCELLED} "
+            "GROUP BY oi.sku ORDER BY times DESC, qty DESC LIMIT 8",
+            (customer_id,),
+        ).fetchall()
+        draft = conn.execute(
+            "SELECT id, items_json, updated_at FROM drafts WHERE customer_id = ? "
+            "ORDER BY updated_at DESC, id DESC LIMIT 1",
+            (customer_id,),
+        ).fetchone()
+    draft_units = 0
+    if draft:
+        try:
+            draft_units = sum(
+                parse_int(item.get("qty")) or 0
+                for item in json.loads(draft["items_json"])
+                if isinstance(item, dict)
+            )
+        except (json.JSONDecodeError, TypeError):
+            draft_units = 0
+    last_order = next((order for order in orders if order["order_status"] != "cancelled"), None)
+    return render_template(
+        "customer_detail.html",
+        customer=customer,
+        credit_warning=get_credit_warning(customer),
+        orders=orders,
+        order_count=totals["orders"] or 0,
+        lifetime_revenue=totals["revenue"] or 0,
+        last_order=last_order,
+        top_items=top_items,
+        draft=draft if draft_units else None,
+        draft_units=draft_units,
+    )
 
 
 @app.route("/customers/<int:customer_id>/visit", methods=["POST"])
@@ -1085,7 +1329,7 @@ def customer_visit(customer_id):
             (now_iso(), customer_id),
         )
         conn.commit()
-    flash("Customer marked as visited.", "success")
+    flash("Marked as visited today.", "success")
     return redirect(request.referrer or url_for("customers_list"))
 
 
@@ -1099,18 +1343,13 @@ def update_customer_priority(customer_id):
             (priority_flag or None, outstanding_balance, customer_id),
         )
         conn.commit()
-    flash("Customer summary updated.", "success")
+    flash("Buyer updated.", "success")
     return redirect(request.referrer or url_for("customers_list"))
 
 
 @app.route("/catalog/<int:customer_id>")
 def catalog(customer_id):
-    view = request.args.get("view")
     draft_id = request.args.get("draft_id")
-    if view in {"grid", "list"}:
-        set_setting("product_view", view)
-        settings_registry.invalidate()
-
     view_setting = load_settings()["product_view"]
     with get_db() as conn:
         customer = conn.execute(
@@ -1134,6 +1373,17 @@ def catalog(customer_id):
                 ).fetchone()["total"]
                 or 0
             )
+        # What this buyer has ordered before (sku -> number of orders), for the
+        # "Ordered before" shortcut and the hint on product cards.
+        ordered_counts = {
+            row["sku"]: row["times"]
+            for row in conn.execute(
+                "SELECT oi.sku, COUNT(DISTINCT o.id) AS times "
+                "FROM order_items oi JOIN orders o ON o.id = oi.order_id "
+                f"WHERE o.customer_id = ? AND {_NOT_CANCELLED} GROUP BY oi.sku",
+                (customer_id,),
+            ).fetchall()
+        }
         ensure_reserved_stock(conn)
         cached = get_cached_catalog_data()
         products = cached["products"]
@@ -1230,6 +1480,7 @@ def catalog(customer_id):
                 (customer_id,),
             ).fetchone()
 
+    active_skus = {product["sku"] for product in products}
     catalog_settings = {
         "show_stock": load_settings()["show_stock_to_customers"],
         "low_stock_threshold": load_settings()["low_stock_threshold"],
@@ -1250,6 +1501,9 @@ def catalog(customer_id):
         subcategory_images=subcategory_images,
         sub_subcategory_map=sub_subcategory_map,
         sub_subcategory_images=sub_subcategory_images,
+        ordered_counts={
+            sku: times for sku, times in ordered_counts.items() if sku in active_skus
+        },
         card_subcategory_parents=card_subcategory_parents,
         card_type_parents=card_type_parents,
         sub_card_images=sub_card_images,
@@ -1327,7 +1581,12 @@ def place_order():
     salesman_id = session.get("user", {}).get("id")
     min_price_percent = get_min_price_percent()
 
+    reservation_on = load_settings()["reservation_mode"]
+    allow_oversell = load_settings()["allow_oversell"]
     with get_db() as conn:
+        # Take the write lock before checking stock, so two salesmen ordering
+        # the last units at the same moment cannot both pass the check.
+        conn.execute("BEGIN IMMEDIATE")
         customer = conn.execute(
             "SELECT * FROM customers WHERE id = ?", (customer_id,)
         ).fetchone()
@@ -1335,8 +1594,6 @@ def place_order():
             flash("Customer not found.", "error")
             return redirect(url_for("home"))
 
-        reservation_on = load_settings()["reservation_mode"]
-        allow_oversell = load_settings()["allow_oversell"]
         avail_expr = (
             "COALESCE(s.stock_qty, 0) - COALESCE(r.reserved_qty, 0)"
             if reservation_on
@@ -1346,9 +1603,11 @@ def place_order():
         insufficient = []
         price_violations = []
         valid_items = []
-        for item in items:
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
             sku = item.get("sku")
-            qty = int(item.get("qty", 0))
+            qty = parse_int(item.get("qty")) or 0
             if qty <= 0 or not sku:
                 continue
             row = conn.execute(
@@ -1499,15 +1758,42 @@ def place_order():
             )
             conn.commit()
 
+    # Redirect instead of answering the POST directly: refreshing or going
+    # back to the confirmation can no longer try to place the order again.
+    if export_warning:
+        session["order_notice"] = {"order_number": order_number, "message": export_warning}
+    return redirect(url_for("order_placed", order_number=order_number))
+
+
+@app.route("/orders/<order_number>/placed")
+def order_placed(order_number):
+    """Confirmation shown right after placing an order."""
+    with get_db() as conn:
+        order = conn.execute(
+            "SELECT o.id, o.order_number, o.customer_id, o.export_status, "
+            "COALESCE(c.name, '') AS customer_name "
+            "FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE o.order_number = ?",
+            (order_number,),
+        ).fetchone()
+        if not order:
+            flash("Order not found.", "error")
+            return redirect(url_for("orders_list"))
+        items = conn.execute(
+            "SELECT qty, price_snapshot FROM order_items WHERE order_id = ?", (order["id"],)
+        ).fetchall()
+    notice = session.get("order_notice") or {}
+    export_warning = notice.get("message") if notice.get("order_number") == order_number else None
+    if not export_warning and order["export_status"] == "export_failed":
+        export_warning = "It has not reached the Google Sheet yet."
     vat_rate = get_vat_rate()
-    subtotal = sum(row["price"] * row["qty"] for row in order_rows)
+    subtotal = sum((row["price_snapshot"] or 0) * (row["qty"] or 0) for row in items)
     vat_amount = subtotal * vat_rate
     return render_template(
         "order_success.html",
         order_number=order_number,
-        customer_id=customer["id"],
-        customer_name=customer["name"],
-        item_count=len(order_rows),
+        customer_id=order["customer_id"],
+        customer_name=order["customer_name"],
+        item_count=len(items),
         export_warning=export_warning,
         currency_symbol=load_settings()["currency_symbol"],
         subtotal=subtotal,
@@ -1515,6 +1801,22 @@ def place_order():
         vat_amount=vat_amount,
         total_amount=subtotal + vat_amount,
     )
+
+
+@app.route("/orders/<order_number>/pdf")
+def order_pdf(order_number):
+    """One order as a PDF, to send to the buyer."""
+    with get_db() as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM orders WHERE order_number = ?", (order_number,)
+        ).fetchone()
+    if not exists:
+        flash("Order not found.", "error")
+        return redirect(url_for("orders_list"))
+    response = export_orders([order_number], as_pdf=True)
+    disposition = "inline" if request.args.get("view") else "attachment"
+    response.headers["Content-Disposition"] = f"{disposition}; filename={order_number}.pdf"
+    return response
 
 
 @app.route("/review_order", methods=["POST"])
@@ -1711,12 +2013,9 @@ def orders_list():
     if salesman_filter:
         filters.append("o.submitted_by = ?")
         params.append(salesman_filter)
-    if start_date:
-        filters.append("o.created_at >= ?")
-        params.append(f"{start_date}T00:00:00")
-    if end_date:
-        filters.append("o.created_at <= ?")
-        params.append(f"{end_date}T23:59:59")
+    date_clauses, date_params = created_between("o.created_at", start_date, end_date)
+    filters.extend(date_clauses)
+    params.extend(date_params)
     where_clause = f"WHERE {' AND '.join(filters)}" if filters else ""
 
     with get_db() as conn:
@@ -1725,11 +2024,11 @@ def orders_list():
             "COALESCE(o.order_status, 'submitted') AS order_status, "
             "COALESCE(o.submitted_by, 'Unknown') AS submitted_by, "
             "o.assigned_user_id, u.name AS assigned_user_name, "
-            "c.name AS customer_name, "
+            "COALESCE(c.name, 'Deleted buyer') AS customer_name, "
             "COALESCE(SUM(oi.price_snapshot * oi.qty), 0) AS total_amount, "
             "COALESCE(SUM(oi.qty), 0) AS total_qty "
             "FROM orders o "
-            "JOIN customers c ON o.customer_id = c.id "
+            "LEFT JOIN customers c ON o.customer_id = c.id "
             "LEFT JOIN users u ON o.assigned_user_id = u.id "
             "LEFT JOIN order_items oi ON o.id = oi.order_id "
             f"{where_clause} "
@@ -1768,7 +2067,8 @@ def orders_list():
 
 @app.route("/dashboard-mobile")
 def dashboard_mobile():
-    today_label = datetime.utcnow().strftime("%Y-%m-%d")
+    today_label = local_now().strftime("%Y-%m-%d")
+    today_clauses, today_params = created_between("o.created_at", today_label, today_label)
     with get_db() as conn:
         status_rows = conn.execute(
             "SELECT COALESCE(order_status, 'submitted') AS status, COUNT(*) AS total "
@@ -1776,8 +2076,8 @@ def dashboard_mobile():
         ).fetchall()
         status_counts = {row["status"]: row["total"] for row in status_rows}
         todays_orders = conn.execute(
-            "SELECT COUNT(*) FROM orders WHERE created_at LIKE ?",
-            (f"{today_label}%",),
+            f"SELECT COUNT(*) FROM orders o WHERE {' AND '.join(today_clauses)}",
+            today_params,
         ).fetchone()[0]
 
     pipeline = [
@@ -1825,12 +2125,9 @@ def orders_mobile():
     if status_filter:
         filters.append("COALESCE(o.order_status, 'submitted') = ?")
         params.append(status_filter)
-    if start_date:
-        filters.append("o.created_at >= ?")
-        params.append(f"{start_date}T00:00:00")
-    if end_date:
-        filters.append("o.created_at <= ?")
-        params.append(f"{end_date}T23:59:59")
+    date_clauses, date_params = created_between("o.created_at", start_date, end_date)
+    filters.extend(date_clauses)
+    params.extend(date_params)
     where_clause = f"WHERE {' AND '.join(filters)}" if filters else ""
     order_by_sql = "ASC" if sort_dir == "asc" else "DESC"
 
@@ -1838,10 +2135,11 @@ def orders_mobile():
         orders = conn.execute(
             "SELECT o.order_number, o.created_at, "
             "COALESCE(o.order_status, 'submitted') AS order_status, "
-            "c.name AS customer_name, c.phone AS customer_phone, c.email AS customer_email, "
+            "COALESCE(c.name, 'Deleted buyer') AS customer_name, "
+            "c.phone AS customer_phone, c.email AS customer_email, "
             "COALESCE(SUM(oi.price_snapshot * oi.qty), 0) AS total_amount "
             "FROM orders o "
-            "JOIN customers c ON o.customer_id = c.id "
+            "LEFT JOIN customers c ON o.customer_id = c.id "
             "LEFT JOIN order_items oi ON o.id = oi.order_id "
             f"{where_clause} "
             "GROUP BY o.id "
@@ -1852,7 +2150,7 @@ def orders_mobile():
 
     order_cards = []
     for order in orders:
-        parsed = parse_iso_date(order["created_at"])
+        parsed = to_local(order["created_at"])
         order_cards.append(
             {
                 "order_number": order["order_number"],
@@ -1905,7 +2203,7 @@ def download_order(order_number):
     writer.writerow(["Customer", sanitize_csv_cell(order["customer_name"])])
     writer.writerow(["Salesman", sanitize_csv_cell(order["submitted_by"])])
     writer.writerow(["Status", sanitize_csv_cell(order["order_status"].capitalize())])
-    writer.writerow(["Created At", order["created_at"]])
+    writer.writerow(["Created At", export_timestamp(order["created_at"])])
     writer.writerow([])
     writer.writerow(["SKU", "Title", "Qty", "Price"])
     for item in items:
@@ -1928,6 +2226,7 @@ def download_order(order_number):
 
 def export_orders(order_numbers, as_pdf=False):
     vat_rate = get_vat_rate()
+    currency = load_settings()["currency_symbol"]
     with get_db() as conn:
         placeholders = ",".join("?" for _ in order_numbers)
         orders = conn.execute(
@@ -1950,7 +2249,7 @@ def export_orders(order_numbers, as_pdf=False):
         order_map = {
             order["id"]: {
                 "number": order["order_number"],
-                "created_at": order["created_at"],
+                "created_at": export_timestamp(order["created_at"]),
                 "customer_name": order["customer_name"],
                 "submitted_by": order["submitted_by"],
                 "order_status": order["order_status"],
@@ -2001,7 +2300,7 @@ def export_orders(order_numbers, as_pdf=False):
                 lines.append(address)
             if order["customer_phone"]:
                 lines.append(f"Phone: {order['customer_phone']}")
-            return "<br/>".join(lines)
+            return "<br/>".join(_pdf_text(line) for line in lines)
 
         def order_image_cell(url, allow_images=True):
             if not allow_images or not url:
@@ -2030,13 +2329,13 @@ def export_orders(order_numbers, as_pdf=False):
                         Paragraph("<b>Order Number</b>", normal_style),
                         Paragraph(order["order_number"], normal_style),
                         Paragraph("<b>Order Date</b>", normal_style),
-                        Paragraph(order["created_at"], normal_style),
+                        Paragraph(format_datetime(order["created_at"]), normal_style),
                     ],
                     [
                         Paragraph("<b>Customer</b>", normal_style),
                         Paragraph(format_customer_details(order), normal_style),
                         Paragraph("<b>Salesman</b>", normal_style),
-                        Paragraph(order["submitted_by"], normal_style),
+                        Paragraph(_pdf_text(order["submitted_by"]), normal_style),
                     ],
                     [
                         Paragraph("<b>Status</b>", normal_style),
@@ -2080,11 +2379,11 @@ def export_orders(order_numbers, as_pdf=False):
                 item_rows.append(
                     [
                         order_image_cell(item["image_url"], allow_images),
-                        Paragraph(item["sku"], small_style),
-                        Paragraph(item["title_snapshot"], small_style),
+                        Paragraph(_pdf_text(item["sku"]), small_style),
+                        Paragraph(_pdf_text(clean_product_title(item["title_snapshot"], item["sku"])), small_style),
                         Paragraph(str(item["qty"]), small_style),
-                        Paragraph(f"SAR {item['price_snapshot']:.2f}", small_style),
-                        Paragraph(f"SAR {line_total:.2f}", small_style),
+                        Paragraph(f"{currency} {format_money(item['price_snapshot'])}", small_style),
+                        Paragraph(f"{currency} {format_money(line_total)}", small_style),
                     ]
                 )
 
@@ -2130,9 +2429,9 @@ def export_orders(order_numbers, as_pdf=False):
             total_amount = subtotal + vat_amount
             totals_table = Table(
                 [
-                    ["Subtotal (Excl. VAT)", f"SAR {subtotal:.2f}"],
-                    [f"VAT ({vat_rate * 100:.0f}%)", f"SAR {vat_amount:.2f}"],
-                    ["Total (Incl. VAT)", f"SAR {total_amount:.2f}"],
+                    ["Subtotal (Excl. VAT)", f"{currency} {format_money(subtotal)}"],
+                    [f"VAT ({vat_rate * 100:g}%)", f"{currency} {format_money(vat_amount)}"],
+                    ["Total (Incl. VAT)", f"{currency} {format_money(total_amount)}"],
                 ],
                 colWidths=[1.6 * inch, 1.4 * inch],
                 hAlign="RIGHT",
@@ -2268,7 +2567,7 @@ def build_quotation_pdf(customer, quote_items, quote_ref, vat_rate, currency_sym
             lines.append(address)
         if customer_row["phone"]:
             lines.append(f"Phone: {customer_row['phone']}")
-        return "<br/>".join(lines)
+        return "<br/>".join(_pdf_text(line) for line in lines)
 
     def image_cell(url, allow_images=True):
         if not allow_images or not url:
@@ -2284,7 +2583,7 @@ def build_quotation_pdf(customer, quote_items, quote_ref, vat_rate, currency_sym
             return Paragraph("—", styles["BodyText"])
 
     cfg = load_settings()
-    today = datetime.utcnow()
+    today = local_now()
     valid_until = (today + timedelta(days=cfg["quotation_valid_days"])).strftime("%d %b %Y")
 
     story = company_header_flowables(small_style)
@@ -2340,10 +2639,10 @@ def build_quotation_pdf(customer, quote_items, quote_ref, vat_rate, currency_sym
             [
                 image_cell(item["image_url"], allow_images),
                 Paragraph(item["sku"], small_style),
-                Paragraph(item["title"], small_style),
+                Paragraph(_pdf_text(clean_product_title(item["title"], item["sku"])), small_style),
                 Paragraph(str(item["qty"]), small_style),
-                Paragraph(f"{currency_symbol} {item['unit_price']:.2f}", small_style),
-                Paragraph(f"{currency_symbol} {line_total:.2f}", small_style),
+                Paragraph(f"{currency_symbol} {format_money(item['unit_price'])}", small_style),
+                Paragraph(f"{currency_symbol} {format_money(line_total)}", small_style),
             ]
         )
 
@@ -2370,9 +2669,9 @@ def build_quotation_pdf(customer, quote_items, quote_ref, vat_rate, currency_sym
     total_amount = subtotal + vat_amount
     totals_table = Table(
         [
-            ["Subtotal (Excl. VAT)", f"{currency_symbol} {subtotal:.2f}"],
-            [f"VAT ({vat_rate * 100:.0f}%)", f"{currency_symbol} {vat_amount:.2f}"],
-            ["Total (Incl. VAT)", f"{currency_symbol} {total_amount:.2f}"],
+            ["Subtotal (Excl. VAT)", f"{currency_symbol} {format_money(subtotal)}"],
+            [f"VAT ({vat_rate * 100:g}%)", f"{currency_symbol} {format_money(vat_amount)}"],
+            ["Total (Incl. VAT)", f"{currency_symbol} {format_money(total_amount)}"],
         ],
         colWidths=[1.6 * inch, 1.4 * inch],
         hAlign="RIGHT",
@@ -2481,7 +2780,7 @@ def quotation():
             flash("No valid items to quote.", "error")
             return redirect(url_for("catalog", customer_id=customer_id))
 
-        quote_ref = f"QUO-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}"
+        quote_ref = f"QUO-{local_now().strftime('%Y%m%d-%H%M%S')}"
         log_audit(
             conn,
             "quotation_generated",
@@ -2578,7 +2877,7 @@ def order_items(order_number):
             "SELECT o.id, o.order_number, o.created_at, o.remarks, o.export_status, "
             "COALESCE(o.order_status, 'submitted') AS order_status, "
             "COALESCE(o.submitted_by, 'Unknown') AS submitted_by, "
-            "c.name AS customer_name "
+            "c.id AS customer_id, c.name AS customer_name "
             "FROM orders o LEFT JOIN customers c ON o.customer_id = c.id "
             "WHERE o.order_number = ?",
             (order_number,),
@@ -2605,6 +2904,13 @@ def order_items(order_number):
         "vat_rate": get_vat_rate(),
         "currency": load_settings()["currency_symbol"],
         "download_url": url_for("download_order", order_number=order["order_number"]),
+        "pdf_url": url_for("order_pdf", order_number=order["order_number"]),
+        "reorder_url": (
+            url_for("reorder", order_number=order["order_number"]) if order["customer_id"] else None
+        ),
+        "customer_url": (
+            url_for("customer_detail", customer_id=order["customer_id"]) if order["customer_id"] else None
+        ),
         "items": [
             {
                 "sku": item["sku"],
@@ -2618,6 +2924,43 @@ def order_items(order_number):
             for item in items
         ],
     }
+
+
+@app.route("/orders/<order_number>/reorder", methods=["POST"])
+def reorder(order_number):
+    """Put an earlier order's items into the buyer's cart and open the catalog."""
+    with get_db() as conn:
+        order = conn.execute(
+            "SELECT o.id, o.customer_id, c.name AS customer_name "
+            "FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.order_number = ?",
+            (order_number,),
+        ).fetchone()
+        if not order:
+            flash("Order not found.", "error")
+            return redirect(url_for("orders_list"))
+        rows = conn.execute(
+            "SELECT oi.sku, SUM(oi.qty) AS qty, p.is_active AS is_active "
+            "FROM order_items oi LEFT JOIN products p ON p.sku = oi.sku "
+            "WHERE oi.order_id = ? GROUP BY oi.sku ORDER BY MIN(oi.id)",
+            (order["id"],),
+        ).fetchall()
+        items = [{"sku": row["sku"], "qty": int(row["qty"] or 0)} for row in rows if row["is_active"] and row["qty"]]
+        missing = len(rows) - len(items)
+        if not items:
+            flash("None of the products in that order are in the catalogue any more.", "error")
+            return redirect(url_for("customer_detail", customer_id=order["customer_id"]))
+        conn.execute("DELETE FROM drafts WHERE customer_id = ?", (order["customer_id"],))
+        conn.execute(
+            "INSERT INTO drafts (customer_id, items_json, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (order["customer_id"], json.dumps(items), now_iso(), now_iso()),
+        )
+        draft_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        conn.commit()
+    note = f"{len(items)} item{'' if len(items) == 1 else 's'} from {order_number} added to the cart."
+    if missing:
+        note += f" {missing} no longer in the catalogue {'was' if missing == 1 else 'were'} left out."
+    flash(note + " Quantities above the available stock are reduced.", "success")
+    return redirect(url_for("catalog", customer_id=order["customer_id"], draft_id=draft_id))
 
 
 @app.route("/orders/bulk_action", methods=["POST"])
@@ -2675,6 +3018,7 @@ ADMIN_ACTION_SECTIONS = {
     "sync_stock": "catalogue",
     "adjust_stock": "catalogue",
     "retry_exports": "overview",
+    "backup_now": "overview",
     "add_category_image": "images",
     "add_subcategory_image": "images",
     "add_sub_subcategory_image": "images",
@@ -2878,6 +3222,15 @@ def admin():
                     conn.commit()
             else:
                 warning = msg
+        elif action == "backup_now":
+            try:
+                path = backups.create_backup(local_now().strftime("%Y-%m-%d"))
+                with get_db() as conn:
+                    log_audit(conn, "backup_created", "backups", {"file": os.path.basename(path)})
+                    conn.commit()
+                message = "Backup saved."
+            except Exception as exc:  # noqa: BLE001
+                warning = f"Backup failed: {exc}"
         elif action == "retry_exports":
             success, msg = google_sheets.retry_failed_exports()
             if success:
@@ -3113,9 +3466,21 @@ def admin():
                         "SELECT id, name FROM customers WHERE id = ?",
                         (customer_id,),
                     ).fetchone()
+                    order_count = conn.execute(
+                        "SELECT COUNT(*) FROM orders WHERE customer_id = ?", (customer_id,)
+                    ).fetchone()[0]
                     if not existing_customer:
                         warning = "Customer not found."
+                    elif order_count:
+                        # Orders point at the buyer; deleting it would hide them
+                        # from every list and report while their stock stays held.
+                        warning = (
+                            f"{existing_customer['name']} has {order_count} "
+                            f"order{'' if order_count == 1 else 's'} and can't be deleted. "
+                            "Set the buyer's priority to On hold instead."
+                        )
                     else:
+                        conn.execute("DELETE FROM drafts WHERE customer_id = ?", (customer_id,))
                         conn.execute(
                             "DELETE FROM customers WHERE id = ?",
                             (customer_id,),
@@ -3135,7 +3500,8 @@ def admin():
             priority = request.form.get("notification_priority", "info").strip() or "info"
             action_url = request.form.get("notification_action_url", "").strip()
             expires_at_raw = request.form.get("notification_expires_at", "").strip()
-            expires_at = parse_datetime_local(expires_at_raw)
+            # Typed in local time; stored (and compared) in UTC.
+            expires_at = timeutil.local_input_to_utc_iso(expires_at_raw, app_tz())
             allowed_roles = {"all", "user", "warehouse", "admin"}
             allowed_priorities = {"info", "warning", "urgent"}
             if not title or not message_body:
@@ -3195,14 +3561,23 @@ def admin():
             name = request.form.get("user_name", "").strip()
             email = request.form.get("user_email", "").strip()
             phone = request.form.get("user_phone", "").strip()
-            role = request.form.get("user_role", "user").strip() or "user"
+            role = normalize_user_role(request.form.get("user_role"))
             password = request.form.get("user_password", "").strip()
+            with get_db() as conn:
+                name_taken = conn.execute(
+                    "SELECT 1 FROM users WHERE LOWER(name) = ?", (name.lower(),)
+                ).fetchone()
             if not name:
                 warning = "User name is required."
             elif not email:
                 warning = "User email is required."
             elif not password:
                 warning = "User password is required."
+            elif len(password) < MIN_PASSWORD_LENGTH:
+                warning = f"Password must be at least {MIN_PASSWORD_LENGTH} characters."
+            elif name_taken:
+                # People sign in with their name, and orders record it.
+                warning = f"There is already a user called {name}. Use a different name."
             else:
                 if email and user_email_exists(email):
                     warning = "Email is already in use."
@@ -3239,6 +3614,7 @@ def admin():
                     elif existing_user["role"] == "admin":
                         warning = "Admin users cannot be deleted."
                     else:
+                        conn.execute("DELETE FROM salesman_prices WHERE user_id = ?", (user_id,))
                         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
                         log_audit(
                             conn,
@@ -3250,21 +3626,32 @@ def admin():
                         message = "User deleted."
         elif action == "update_user_role":
             user_id = request.form.get("user_id")
-            role = request.form.get("user_role", "user").strip() or "user"
+            role = normalize_user_role(request.form.get("user_role"))
             if user_id:
                 with get_db() as conn:
-                    conn.execute(
-                        "UPDATE users SET role = ? WHERE id = ?",
-                        (role, user_id),
-                    )
-                    log_audit(
-                        conn,
-                        "user_role_update",
-                        "users",
-                        {"user_id": user_id, "role": role},
-                    )
-                    conn.commit()
-                message = "User role updated."
+                    target = conn.execute(
+                        "SELECT id, name, role FROM users WHERE id = ?", (user_id,)
+                    ).fetchone()
+                    admin_count = conn.execute(
+                        "SELECT COUNT(*) FROM users WHERE role = 'admin'"
+                    ).fetchone()[0]
+                    if not target:
+                        warning = "User not found."
+                    elif target["role"] == "admin" and role != "admin" and admin_count <= 1:
+                        warning = "This is the only admin. Make someone else an admin first."
+                    else:
+                        conn.execute(
+                            "UPDATE users SET role = ? WHERE id = ?",
+                            (role, user_id),
+                        )
+                        log_audit(
+                            conn,
+                            "user_role_update",
+                            "users",
+                            {"user_id": user_id, "name": target["name"], "role": role},
+                        )
+                        conn.commit()
+                        message = "User role updated."
         elif action == "adjust_stock":
             sku = request.form.get("stock_sku", "").strip()
             qty_raw = request.form.get("stock_qty", "").strip()
@@ -3294,11 +3681,14 @@ def admin():
             new_password = request.form.get("new_password", "").strip()
             if not user_id or not new_password:
                 warning = "User and new password are required."
+            elif len(new_password) < MIN_PASSWORD_LENGTH:
+                warning = f"Password must be at least {MIN_PASSWORD_LENGTH} characters."
             else:
+                new_hash = generate_password_hash(new_password)
                 with get_db() as conn:
                     conn.execute(
                         "UPDATE users SET password = ? WHERE id = ?",
-                        (generate_password_hash(new_password), user_id),
+                        (new_hash, user_id),
                     )
                     log_audit(
                         conn,
@@ -3307,7 +3697,11 @@ def admin():
                         {"user_id": user_id},
                     )
                     conn.commit()
-                message = "Password reset."
+                if str(user_id) == str(session.get("user", {}).get("id")):
+                    # Your own password: stay signed in on this device.
+                    session["user"]["pw"] = password_stamp(new_hash)
+                    session.modified = True
+                message = "Password reset. That user is signed out everywhere and must use the new password."
         elif action == "save_settings":
             form = request.form.to_dict()
             logo_url, logo_error = save_uploaded_image(request.files.get("brand_logo_file"), "logo")
@@ -3430,8 +3824,7 @@ def admin():
                         conn.commit()
                         message = f"Deleted {len(found_skus)} product(s)."
         if action:
-            _catalog_cache["timestamp"] = 0
-            _catalog_cache["data"] = None
+            invalidate_catalog_cache()
         # Post/redirect/get: refreshing the page never re-sends the form, and
         # the admin lands back on the section they were working in.
         if message:
@@ -3525,7 +3918,8 @@ def admin():
             f"FROM products {product_where} ORDER BY title LIMIT ? OFFSET ?",
             (*product_params, product_limit_value, product_offset),
         ).fetchall()
-        month_start = datetime.utcnow().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        _month_start_sql, _ = timeutil.month_range(app_tz())
+        month_start = datetime.fromisoformat(_month_start_sql)
         sales_rows = conn.execute(
             "SELECT o.assigned_user_id, u.name AS rep_name, "
             "COUNT(DISTINCT o.id) AS orders_count, "
@@ -3651,7 +4045,14 @@ def admin():
         "subcategories": (sum(1 for c in subcategories if c["image_url"]), len(subcategories)),
         "types": (sum(1 for c in sub_subcategories if c["image_url"]), len(sub_subcategories)),
     }
+    backup_files = backups.list_backups()
     overview = {
+        "backups_on": backups.enabled(),
+        "backup_count": len(backup_files),
+        "backup_last": backup_files[0]["modified"] if backup_files else None,
+        "backup_size_mb": round(sum(item["size"] for item in backup_files) / (1024 * 1024), 1),
+        "backup_folder": backups.backup_dir(),
+        "backup_keep": backups.KEEP,
         "products_total": product_counts["total"] or 0,
         "products_hidden": product_counts["hidden"] or 0,
         "products_no_photo": product_counts["no_photo"] or 0,
@@ -3677,7 +4078,9 @@ def admin():
     return render_template(
         "admin.html",
         accents=settings_registry.ACCENTS,
-        now_stamp=datetime.utcnow().strftime("%Y%m%d"),
+        timezone_options=timezone_options(),
+        local_clock=local_now().strftime("%I:%M %p, %d %b").lstrip("0"),
+        now_stamp=local_now().strftime("%Y%m%d"),
         categories=categories,
         subcategories=subcategories,
         sub_subcategories=sub_subcategories,
@@ -4015,8 +4418,7 @@ def admin_items():
             else:
                 warning = "Sub-subcategory name is required."
         if action:
-            _catalog_cache["timestamp"] = 0
-            _catalog_cache["data"] = None
+            invalidate_catalog_cache()
 
     product_query = request.args.get("q", "").strip()
     product_limit = request.args.get("limit", "25").strip()
@@ -4107,6 +4509,10 @@ def set_security_headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(self), geolocation=(self), microphone=()"
+    if request_is_https():
+        # Once reached over https, browsers keep using https for this site.
+        response.headers["Strict-Transport-Security"] = "max-age=15552000"
     return response
 
 

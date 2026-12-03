@@ -88,7 +88,7 @@
                     <div class="order-buyer">{{ display_name }}</div>
                     <div class="order-row order-row-bottom">
                         <span class="order-sub">{% if code %}<span class="code-tag">{{ code }}</span>{% endif %}</span>
-                        <strong class="order-amount">SAR {{ order.total_amount|money }}</strong>
+                        <strong class="order-amount">{{ settings.currency_symbol }} {{ order.total_amount|money }}</strong>
                     </div>
                 </div>
                 <div class="order-actions">
@@ -135,7 +135,7 @@
         document.querySelectorAll('.share-order').forEach((button) => {
             button.addEventListener('click', async () => {
                 const orderNumber = button.dataset.orderNumber;
-                const text = `Order ${orderNumber} - ${button.dataset.customerName} - SAR ${button.dataset.totalAmount}`;
+                const text = `Order ${orderNumber} - ${button.dataset.customerName} - {{ settings.currency_symbol }} ${button.dataset.totalAmount}`;
                 if (navigator.share) {
                     try {
                         await navigator.share({ title: `Order ${orderNumber}`, text });

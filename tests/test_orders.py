@@ -269,8 +269,8 @@ def test_customers_list_shows_most_recent_order_total(client, db):
     start = html.find("WithOrders")
     snippet = html[start:html.find("</article>", start)]
     assert "2025" in snippet
-    assert "value: SAR 60.00" in snippet
-    assert "value: SAR 10.00" not in snippet
+    assert "SAR 60.00" in snippet  # the newest order's value, on the buyer card
+    assert "SAR 10.00" not in snippet
 
 
 def test_order_items_json_includes_order_details(client, db):

@@ -22,6 +22,10 @@ const cardIndex = new Map();
 const cardSetters = new Map();
 
 const categoryButtons = Array.from(document.querySelectorAll('.category-chip'));
+/* "Ordered before": a pseudo-category listing what this buyer bought earlier. */
+const ORDERED = '__ordered__';
+const orderedCounts = window.catalogOrdered && typeof window.catalogOrdered === 'object' ? window.catalogOrdered : {};
+const orderedButton = document.getElementById('ordered-before-chip');
 const subcategoryButtons = Array.from(document.querySelectorAll('.subcategory-chip'));
 const subsubcategoryButtons = Array.from(document.querySelectorAll('.subsubcategory-chip'));
 const subcategoryRow = document.getElementById('subcategory-row');
@@ -278,6 +282,14 @@ const setActiveCategory = (category) => {
             revealInRail(button);
         }
     });
+    if (orderedButton) {
+        const showingOrdered = activeCategory === ORDERED;
+        orderedButton.classList.toggle('active', showingOrdered);
+        orderedButton.setAttribute('aria-pressed', String(showingOrdered));
+        if (showingOrdered) {
+            revealInRail(orderedButton);
+        }
+    }
     updateSubcategoryOptions();
     const subRail = document.getElementById('subcategory-scroll');
     if (changed && subRail) {
@@ -537,6 +549,8 @@ const createProductCard = (product) => {
     card.dataset.stock = stockQty;
     card.dataset.reserved = reservedQty;
     card.dataset.sequence = product.sort_order || '';
+    const timesOrdered = Number(orderedCounts[product.sku]) || 0;
+    card.dataset.ordered = timesOrdered ? '1' : '';
 
     card.innerHTML = `
         <div class="product-image">
@@ -552,6 +566,7 @@ const createProductCard = (product) => {
                 ${brand ? `<div class="product-brand">${escapeHtml(brand)}</div>` : ''}
                 <div class="product-title" title="${escapeHtml(fullTitle)}">${escapeHtml(name)}</div>
                 ${details ? `<div class="product-details">${escapeHtml(details)}</div>` : ''}
+                ${timesOrdered ? `<div class="product-bought">${iconSvg('history')}<span>Ordered ${timesOrdered === 1 ? 'once' : `${timesOrdered} times`}</span></div>` : ''}
                 ${SHOW_SKU || (SHOW_MFR && mfr) ? `<div class="product-codes">
                     ${SHOW_SKU ? `<span class="product-sku">SKU ${escapeHtml(product.sku || '')}</span>` : ''}
                     ${SHOW_MFR && mfr ? `<span class="product-mfr">MFR ${escapeHtml(mfr)}</span>` : ''}
@@ -778,11 +793,13 @@ const applyFilters = ({ keepVisible = false } = {}) => {
 
     productCards.forEach((card) => {
         const stockQty = parseInt(card.dataset.stock || '0', 10);
-        const matches =
-            (!activeCategory || card.dataset.category === activeCategory) &&
-            (!activeSubcategory || card.dataset.subcategory === activeSubcategory) &&
-            (!activeSubSubcategory || card.dataset.subsubcategory === activeSubSubcategory) &&
-            (!requireStock || stockQty > 0);
+        const inView =
+            activeCategory === ORDERED
+                ? card.dataset.ordered === '1'
+                : (!activeCategory || card.dataset.category === activeCategory) &&
+                  (!activeSubcategory || card.dataset.subcategory === activeSubcategory) &&
+                  (!activeSubSubcategory || card.dataset.subsubcategory === activeSubSubcategory);
+        const matches = inView && (!requireStock || stockQty > 0);
         card.style.display = matches ? '' : 'none';
         if (matches) {
             matchingCards.push(card);
@@ -1202,6 +1219,8 @@ categoryButtons.forEach((button, index) => {
     button.addEventListener('click', () => setActiveCategory(button.dataset.category));
 });
 
+orderedButton?.addEventListener('click', () => setActiveCategory(ORDERED));
+
 subcategoryButtons.forEach((button) => {
     button.addEventListener('click', () => setActiveSubcategory(button.dataset.subcategory));
 });
@@ -1394,3 +1413,6 @@ loadDraft();
 updateSubcategoryOptions();
 updateTotals();
 renderProducts();
+if (orderedButton && new URLSearchParams(window.location.search).get('show') === 'ordered') {
+    setActiveCategory(ORDERED);
+}
