@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import empty_state with context %}
 
-{% block title %}Review order · B2B Order App{% endblock %}
+{% block title %}Review order · {{ brand_name }} Sales{% endblock %}
 {% block body_class %}review-page no-tabbar{% endblock %}
 
 {% block content %}
@@ -39,7 +39,7 @@
             </div>
             <div class="cart-list-actions">
                 <button type="submit" form="back-to-catalog-form" class="button small secondary">{{ icon('plus') }}<span>Add products</span></button>
-                <button type="button" class="button small danger-soft" id="clear-cart-btn" {% if not items %}disabled{% endif %}>{{ icon('trash') }}<span>Clear Cart</span></button>
+                <button type="button" class="button small danger-soft" id="clear-cart-btn" {% if not items %}disabled{% endif %}>{{ icon('trash') }}<span>Clear cart</span></button>
             </div>
         </div>
 
@@ -68,8 +68,11 @@
                             <div class="placeholder">{{ icon('image') }}</div>
                         {% endif %}
                     </div>
+                    {% set parts = product_parts(item.title, item.sku) %}
                     <div class="cart-body">
-                        <div class="cart-title" title="{{ item.title }}">{{ item.title|product_title(item.sku) }}</div>
+                        {% if parts.brand %}<div class="cart-brand">{{ parts.brand }}</div>{% endif %}
+                        <div class="cart-title" title="{{ item.title }}">{{ parts.name }}</div>
+                        {% if parts.details %}<div class="cart-details">{{ parts.details }}</div>{% endif %}
                         <div class="cart-meta">SKU {{ item.sku }}</div>
                     </div>
                     <div class="cart-price-cell">

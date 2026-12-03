@@ -39,41 +39,64 @@
 {% endif %}
 
 <section class="filters catalog-filters" aria-label="Product filters">
-    <div class="chip-row category-scroll" aria-label="Categories">
-        <button type="button" class="chip chip-browse" id="open-category-hierarchy">{{ icon('layers') }}<span>Browse</span></button>
+    <div class="rail-head">
+        <h2 class="rail-title">Categories</h2>
+        <button type="button" class="button small ghost rail-action" id="open-category-hierarchy">{{ icon('layers') }}<span>Browse all</span></button>
+    </div>
+    <div class="cat-rail category-scroll" aria-label="Categories">
         {% for category in categories %}
-            <button type="button" class="chip category-chip" data-category="{{ category }}">
-                {% if category_images.get(category) %}
-                    <img src="{{ category_images.get(category) }}" alt="" loading="lazy" decoding="async" width="26" height="26">
-                {% endif %}
-                <span>{{ category }}</span>
+            <button type="button" class="cat-card category-chip" data-category="{{ category }}">
+                <span class="cat-card-media">
+                    {% if category_images.get(category) %}
+                        <img src="{{ category_images.get(category) }}" alt="" loading="lazy" decoding="async" width="200" height="200">
+                    {% else %}
+                        <span class="cat-card-initial" aria-hidden="true">{{ category[:1] }}</span>
+                    {% endif %}
+                </span>
+                <span class="cat-card-label">{{ category }}</span>
             </button>
         {% endfor %}
     </div>
     <div class="filter-row" id="subcategory-row">
-        <div class="chip-row subcategory-scroll" id="subcategory-scroll" aria-label="Sub categories">
+        <h3 class="rail-title rail-title-sm">Subcategories</h3>
+        <div class="cat-rail cat-rail-sm subcategory-scroll" id="subcategory-scroll" aria-label="Subcategories">
             {% for category, subs in subcategory_map|dictsort %}
                 {% for subcategory in subs|sort %}
-                    <button type="button" class="chip chip-soft subcategory-chip" data-subcategory="{{ subcategory }}" data-category="{{ category }}">
-                        {% if subcategory_images.get(subcategory) %}
-                            <img src="{{ subcategory_images.get(subcategory) }}" alt="" loading="lazy" decoding="async" width="22" height="22">
-                        {% endif %}
-                        <span>{{ subcategory }}</span>
+                    <button type="button" class="cat-card cat-card-sm subcategory-chip" data-subcategory="{{ subcategory }}" data-category="{{ category }}">
+                        <span class="cat-card-media">
+                            {% if subcategory_images.get(subcategory) %}
+                                <img src="{{ subcategory_images.get(subcategory) }}" alt="" loading="lazy" decoding="async" width="150" height="150">
+                            {% else %}
+                                <span class="cat-card-initial" aria-hidden="true">{{ subcategory[:1] }}</span>
+                            {% endif %}
+                        </span>
+                        <span class="cat-card-label">{{ subcategory }}</span>
                     </button>
                 {% endfor %}
             {% endfor %}
         </div>
     </div>
     <div class="filter-row" id="subsubcategory-row">
-        <div class="chip-row subsubcategory-scroll" id="subsubcategory-scroll" aria-label="Types">
+        {% set type_cards = sub_subcategory_images.values()|select|list|length > 0 %}
+        <div class="{{ 'cat-rail cat-rail-xs' if type_cards else 'chip-row' }} subsubcategory-scroll" id="subsubcategory-scroll" aria-label="Types">
             {% for subcategory, subsubs in sub_subcategory_map|dictsort %}
                 {% for sub_subcategory in subsubs|sort %}
-                    <button type="button" class="chip chip-text subsubcategory-chip" data-subsubcategory="{{ sub_subcategory }}" data-subcategory="{{ subcategory }}">
-                        {% if sub_subcategory_images.get(sub_subcategory) %}
-                            <img src="{{ sub_subcategory_images.get(sub_subcategory) }}" alt="" loading="lazy" decoding="async" width="20" height="20">
-                        {% endif %}
-                        <span>{{ sub_subcategory }}</span>
-                    </button>
+                    {% if type_cards %}
+                        <button type="button" class="cat-card cat-card-xs subsubcategory-chip" data-subsubcategory="{{ sub_subcategory }}" data-subcategory="{{ subcategory }}">
+                            <span class="cat-card-media">
+                                {% if sub_subcategory_images.get(sub_subcategory) %}
+                                    <img src="{{ sub_subcategory_images.get(sub_subcategory) }}" alt="" loading="lazy" decoding="async" width="124" height="124">
+                                {% else %}
+                                    <span class="cat-card-initial" aria-hidden="true">{{ sub_subcategory[:1] }}</span>
+                                {% endif %}
+                            </span>
+                            <span class="cat-card-label">{{ sub_subcategory }}</span>
+                        </button>
+                    {% else %}
+                        <button type="button" class="chip chip-text subsubcategory-chip" data-subsubcategory="{{ sub_subcategory }}" data-subcategory="{{ subcategory }}">
+                            <span>{{ sub_subcategory }}</span>
+                        </button>
+                    {% endif %}
                 {% endfor %}
             {% endfor %}
         </div>

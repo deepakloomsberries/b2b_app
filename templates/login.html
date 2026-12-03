@@ -1,31 +1,27 @@
 {% extends "base.html" %}
 
-{% block title %}Login · B2B Order App{% endblock %}
+{% block title %}Login · {{ brand_name }} Sales{% endblock %}
 {% block body_class %}auth-page{% endblock %}
 
 {% block content %}
 <div class="auth-layout">
     <section class="auth-brand" aria-hidden="true">
         <div class="auth-brand-inner">
-            <img src="{{ static_url('icons/app-icon.svg') }}" alt="" width="52" height="52">
-            <h2>Take wholesale orders in minutes, wherever you are.</h2>
-            <p>Browse live stock with your buyer, build the cart together and send it straight to the warehouse.</p>
-            <ul>
-                <li>{{ icon('package') }}<span>Live stock and pricing while you sell</span></li>
-                <li>{{ icon('send') }}<span>Orders reach the warehouse instantly</span></li>
-                <li>{{ icon('file-text') }}<span>Quotations and drafts on the spot</span></li>
-            </ul>
+            <span class="wordmark auth-wordmark">{{ brand_name|upper }}</span>
+            {% if brand_name|lower == 'donetella' %}<span class="auth-wordmark-ar" lang="ar" dir="rtl">دونتيلا</span>{% endif %}
+            <span class="auth-rule"></span>
+            <p class="auth-tagline">Sales ordering for the {{ brand_name }} team.</p>
         </div>
     </section>
 
     <section class="auth-main">
         <div class="auth-card">
             <div class="auth-logo">
-                <img src="{{ static_url('icons/app-icon.svg') }}" alt="" width="40" height="40">
-                <span>B2B Orders</span>
+                <span class="wordmark">{{ brand_name|upper }}</span>
+                <small>Sales</small>
             </div>
-            <h1>Welcome back</h1>
-            <p class="auth-lead">Sign in with your username or email to continue.</p>
+            <h1>Sign in</h1>
+            <p class="auth-lead">Use your username or email and your password.</p>
 
             <form method="post" class="auth-form">
                 {% include "_csrf_field.html" %}
@@ -47,7 +43,7 @@
                 <button type="submit" class="button large wide">Login</button>
             </form>
         </div>
-        <p class="auth-foot">Trouble signing in? Ask your admin to reset your password.</p>
+        <p class="auth-foot">Forgot your password? Ask your admin to reset it.</p>
     </section>
 </div>
 

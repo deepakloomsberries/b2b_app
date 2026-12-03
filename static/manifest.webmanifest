@@ -1,17 +1,34 @@
 {
-    "name": "B2B Order App",
-    "short_name": "B2B Orders",
+    "name": "Donetella Sales",
+    "short_name": "Donetella",
     "description": "Take wholesale orders on the road, manage buyers and track every order.",
     "start_url": "/",
     "scope": "/",
     "display": "standalone",
     "orientation": "any",
-    "background_color": "#f4f6fa",
-    "theme_color": "#f4f6fa",
+    "background_color": "#f5f4f2",
+    "theme_color": "#f5f4f2",
     "icons": [
-        { "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
-        { "src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
-        { "src": "/static/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
-        { "src": "/static/icons/app-icon.svg", "sizes": "any", "type": "image/svg+xml" }
+        {
+            "src": "/static/icons/icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "/static/icons/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "/static/icons/icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "/static/icons/app-icon.svg",
+            "sizes": "any",
+            "type": "image/svg+xml"
+        }
     ]
 }

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import page_header, empty_state with context %}
 
-{% block title %}Orders · B2B Order App{% endblock %}
+{% block title %}Orders · {{ brand_name }} Sales{% endblock %}
 {% block body_class %}orders-page{% endblock %}
 {% block page_class %}page-wide{% endblock %}
 
@@ -24,7 +24,7 @@
     <summary>
         {{ icon('filter') }}
         <span>Filters</span>
-        {% if active_filters %}<span class="badge blue">{{ active_filters }} active</span>{% endif %}
+        {% if active_filters %}<span class="badge rose">{{ active_filters }} active</span>{% endif %}
         {{ icon('chevron-down', 'summary-chevron') }}
     </summary>
     <form class="orders-filters" method="get">

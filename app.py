@@ -457,11 +457,30 @@ def clean_product_title(title, sku=None):
     return " \u00b7 ".join(parts) if parts else (text or sku_text)
 
 
+def split_product_title(title, sku=None):
+    """'DONETELLA | Fitted Sheet | King | Cream' -> brand, name and details.
+
+    Mirrors parseTitle() in catalog.js so the cart reads like the catalog cards.
+    """
+    text = clean_product_title(title, sku)
+    parts = [part.strip() for part in text.split("\u00b7") if part.strip()]
+    if not parts:
+        return {"brand": "", "name": text, "details": ""}
+    first = parts[0]
+    looks_like_brand = len(first) <= 24 and first.upper() == first and any(ch.isalpha() for ch in first)
+    if len(parts) >= 2 and looks_like_brand:
+        return {"brand": first, "name": parts[1], "details": " \u00b7 ".join(parts[2:])}
+    return {"brand": "", "name": first, "details": " \u00b7 ".join(parts[1:])}
+
+
 app.add_template_filter(format_money, "money")
 app.add_template_filter(clean_product_title, "product_title")
+app.jinja_env.globals["product_parts"] = split_product_title
 app.add_template_filter(format_short_date, "short_date")
 app.add_template_filter(name_initials, "initials")
 app.jinja_env.globals["icon"] = render_icon
+# Shown in page titles, the sidebar and the login screen.
+app.jinja_env.globals["brand_name"] = os.getenv("APP_BRAND_NAME", "").strip() or "Donetella"
 app.jinja_env.globals["split_customer_code"] = split_customer_code
 
 
@@ -2447,6 +2466,7 @@ def order_items(order_number):
                 "sku": item["sku"],
                 "title": item["title_snapshot"],
                 "display_title": clean_product_title(item["title_snapshot"], item["sku"]),
+                **split_product_title(item["title_snapshot"], item["sku"]),
                 "qty": item["qty"],
                 "price": item["price_snapshot"],
                 "image_url": item["image_url"],

@@ -243,26 +243,61 @@ const syncFilterRows = () => {
     }
 };
 
+/* Keep the chosen card visible inside its sideways-scrolling rail. */
+const revealInRail = (button) => {
+    const rail = button?.parentElement;
+    if (!rail || rail.scrollWidth <= rail.clientWidth + 1) {
+        return;
+    }
+    const railRect = rail.getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    let delta = 0;
+    if (rect.left < railRect.left + 8) {
+        delta = rect.left - railRect.left - 16;
+    } else if (rect.right > railRect.right - 8) {
+        delta = rect.right - railRect.right + 16;
+    }
+    if (delta) {
+        rail.scrollBy({ left: delta, behavior: 'smooth' });
+    }
+};
+
 const setActiveCategory = (category) => {
+    const changed = category !== activeCategory;
     activeCategory = category;
     categoryButtons.forEach((button) => {
         const isActive = button.dataset.category === activeCategory;
         button.classList.toggle('active', isActive);
         button.setAttribute('aria-pressed', String(isActive));
+        if (isActive) {
+            revealInRail(button);
+        }
     });
     updateSubcategoryOptions();
+    const subRail = document.getElementById('subcategory-scroll');
+    if (changed && subRail) {
+        subRail.scrollLeft = 0;
+    }
     applyFilters();
 };
 
 const setActiveSubcategory = (subcategory) => {
+    const changed = subcategory !== activeSubcategory;
     activeSubcategory = subcategory;
     subcategoryButtons.forEach((button) => {
         const isActive =
             button.dataset.subcategory === activeSubcategory && button.dataset.category === activeCategory;
         button.classList.toggle('active', isActive);
         button.setAttribute('aria-pressed', String(isActive));
+        if (isActive) {
+            revealInRail(button);
+        }
     });
     updateSubSubcategoryOptions();
+    const typeRail = document.getElementById('subsubcategory-scroll');
+    if (changed && typeRail) {
+        typeRail.scrollLeft = 0;
+    }
     applyFilters();
 };
 
@@ -274,6 +309,9 @@ const setActiveSubSubcategory = (subsubcategory, { silent = false } = {}) => {
             button.dataset.subcategory === activeSubcategory;
         button.classList.toggle('active', isActive);
         button.setAttribute('aria-pressed', String(isActive));
+        if (isActive && !silent) {
+            revealInRail(button);
+        }
     });
     if (!silent) {
         applyFilters();
@@ -544,6 +582,17 @@ const priceForSku = (sku) => {
     return parseFloat(product?.price_credit ?? product?.price ?? 0) || 0;
 };
 
+/* Restart a one-shot CSS animation on the element (cart count going up). */
+const bump = (element) => {
+    if (!element || element.hidden) {
+        return;
+    }
+    element.classList.remove('is-bumping');
+    void element.offsetWidth;
+    element.classList.add('is-bumping');
+};
+let lastTotalQty = null;
+
 const updateTotals = () => {
     const skus = Object.keys(cart).filter((sku) => cart[sku] > 0);
     const totalQty = skus.reduce((sum, sku) => sum + cart[sku], 0);
@@ -555,8 +604,12 @@ const updateTotals = () => {
         if (badge) {
             badge.textContent = totalQty > 99 ? '99+' : String(totalQty);
             badge.hidden = totalQty === 0;
+            if (lastTotalQty !== null && totalQty > lastTotalQty) {
+                bump(badge);
+            }
         }
     });
+    lastTotalQty = totalQty;
     placeOrderBtn.disabled = totalQty === 0;
     cartFooter?.classList.toggle('is-empty', totalQty === 0);
     document.body.classList.toggle('has-cart', totalQty > 0);

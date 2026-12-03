@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import page_header with context %}
 
-{% block title %}Add buyer · B2B Order App{% endblock %}
+{% block title %}Add buyer · {{ brand_name }} Sales{% endblock %}
 {% block body_class %}buyer-form-page{% endblock %}
 
 {% block content %}
@@ -12,7 +12,7 @@
 
     <section class="panel form-section">
         <div class="form-section-head">
-            <span class="icon-chip">{{ icon('store') }}</span>
+            <span class="step-num" aria-hidden="true">1</span>
             <div><h2>Business</h2><p>How the buyer appears across the app.</p></div>
         </div>
         <div class="form-grid cols-2">
@@ -43,7 +43,7 @@
 
     <section class="panel form-section">
         <div class="form-section-head">
-            <span class="icon-chip green">{{ icon('phone') }}</span>
+            <span class="step-num" aria-hidden="true">2</span>
             <div><h2>Contact</h2><p>Used for calls and order confirmations.</p></div>
         </div>
         <div class="form-grid cols-2">
@@ -63,7 +63,7 @@
 
     <section class="panel form-section">
         <div class="form-section-head">
-            <span class="icon-chip violet">{{ icon('map-pin') }}</span>
+            <span class="step-num" aria-hidden="true">3</span>
             <div><h2>Address</h2><p>Location powers the daily beat plan and route.</p></div>
         </div>
         <div class="form-grid cols-2">
@@ -101,7 +101,7 @@
 
     <section class="panel form-section">
         <div class="form-section-head">
-            <span class="icon-chip amber">{{ icon('wallet') }}</span>
+            <span class="step-num" aria-hidden="true">4</span>
             <div><h2>Account</h2><p>Balance and app access.</p></div>
         </div>
         <div class="form-grid cols-2">

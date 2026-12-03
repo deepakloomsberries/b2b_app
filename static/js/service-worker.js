@@ -2,9 +2,9 @@
 // patchy mobile data. Only /static/ GET requests are cached: pages, JSON APIs
 // (notifications, order items) and file downloads always go to the network so
 // they can never be served stale.
-const CACHE_NAME = 'b2b-order-app-v3';
+const CACHE_NAME = 'b2b-order-app-v4';
 const PRECACHE = [
-    '/static/fonts/inter-latin-wght.woff2',
+    '/static/fonts/baloo-latin-wght.woff2',
     '/static/icons/app-icon.svg',
     '/static/icons/icon-192.png',
 ];

@@ -90,9 +90,29 @@
             return;
         }
         startProgress();
+        markBusy(submitter);
     });
 
-    window.addEventListener('pageshow', stopProgress);
+    /* The button that sent the form shows a spinner until the next page
+       arrives. Not disabled: a disabled submitter would drop its own
+       name/value from the request. Pages that draw their own spinner win. */
+    const clearBusy = (button) => {
+        button.classList.remove('is-busy');
+        button.removeAttribute('aria-busy');
+    };
+    function markBusy(button) {
+        if (!button || !button.classList.contains('button') || button.disabled || button.querySelector('.spinner')) {
+            return;
+        }
+        button.classList.add('is-busy');
+        button.setAttribute('aria-busy', 'true');
+        setTimeout(() => clearBusy(button), 15000);
+    }
+
+    window.addEventListener('pageshow', () => {
+        stopProgress();
+        document.querySelectorAll('.button.is-busy').forEach(clearBusy);
+    });
 
     /* ---- Toasts (flash messages) ---- */
     const dismissToast = (toast) => {
@@ -142,6 +162,34 @@
         return toast;
     };
 
+    /* ---- Pop-up layers (More sheet, notifications) ----
+       Closing adds .is-closing so the CSS exit can play, then hides. */
+    const reducedMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    const exitTimers = new WeakMap();
+    const isLayerOpen = (layer) => Boolean(layer) && !layer.hidden && !layer.classList.contains('is-closing');
+    const showLayer = (layer) => {
+        clearTimeout(exitTimers.get(layer));
+        layer.classList.remove('is-closing');
+        layer.hidden = false;
+    };
+    const hideLayer = (layer) => {
+        if (!isLayerOpen(layer)) {
+            return;
+        }
+        if (reducedMotion && reducedMotion.matches) {
+            layer.hidden = true;
+            return;
+        }
+        layer.classList.add('is-closing');
+        exitTimers.set(
+            layer,
+            setTimeout(() => {
+                layer.hidden = true;
+                layer.classList.remove('is-closing');
+            }, 200)
+        );
+    };
+
     /* ---- Mobile "More" sheet ---- */
     const menuToggle = document.querySelector('.menu-toggle');
     const mobileMenu = document.getElementById('mobile-menu');
@@ -149,7 +197,7 @@
         if (!mobileMenu) {
             return;
         }
-        mobileMenu.hidden = true;
+        hideLayer(mobileMenu);
         menuToggle?.setAttribute('aria-expanded', 'false');
         body.classList.remove('menu-open');
     };
@@ -157,11 +205,11 @@
         if (!mobileMenu) {
             return;
         }
-        mobileMenu.hidden = false;
+        showLayer(mobileMenu);
         menuToggle?.setAttribute('aria-expanded', 'true');
         body.classList.add('menu-open');
     };
-    menuToggle?.addEventListener('click', () => (mobileMenu?.hidden ? openMenu() : closeMenu()));
+    menuToggle?.addEventListener('click', () => (isLayerOpen(mobileMenu) ? closeMenu() : openMenu()));
     mobileMenu?.querySelector('.menu-close')?.addEventListener('click', closeMenu);
     mobileMenu?.addEventListener('click', (event) => {
         if (event.target === mobileMenu) {
@@ -182,14 +230,14 @@
         if (!panel) {
             return;
         }
-        panel.hidden = true;
+        hideLayer(panel);
         toggles.forEach((toggle) => toggle.setAttribute('aria-expanded', 'false'));
     };
     const openNotifications = () => {
         if (!panel) {
             return;
         }
-        panel.hidden = false;
+        showLayer(panel);
         toggles.forEach((toggle) => toggle.setAttribute('aria-expanded', 'true'));
     };
 
@@ -208,16 +256,16 @@
     toggles.forEach((toggle) =>
         toggle.addEventListener('click', (event) => {
             event.stopPropagation();
-            if (panel.hidden) {
-                openNotifications();
-            } else {
+            if (isLayerOpen(panel)) {
                 closeNotifications();
+            } else {
+                openNotifications();
             }
         })
     );
     panel.querySelector('.notification-close')?.addEventListener('click', closeNotifications);
     document.addEventListener('click', (event) => {
-        if (!panel.hidden && !panel.contains(event.target) && !toggles.some((toggle) => toggle.contains(event.target))) {
+        if (isLayerOpen(panel) && !panel.contains(event.target) && !toggles.some((toggle) => toggle.contains(event.target))) {
             closeNotifications();
         }
     });
@@ -239,11 +287,20 @@
         }
     };
 
+    let lastUnread = null;
     const updateBadges = (count) => {
         badges.forEach((badge) => {
             badge.textContent = count > 9 ? '9+' : String(count);
             badge.hidden = count === 0;
         });
+        if (lastUnread !== null && count > lastUnread) {
+            toggles.forEach((toggle) => {
+                toggle.classList.remove('is-ringing');
+                void toggle.offsetWidth; // restart the animation
+                toggle.classList.add('is-ringing');
+            });
+        }
+        lastUnread = count;
     };
 
     const formatWhen = (value) => {

@@ -48,6 +48,8 @@ Edit `.env` and set at minimum:
 | `ADMIN_USERNAME` | Username for the initial admin account (default: `admin`) |
 | `ADMIN_PASSWORD` | Password for the initial admin account. **Required** — set before first run |
 
+Optional: `APP_BRAND_NAME` changes the brand shown in the sidebar, page titles and login screen (default: `Donetella`).
+
 Google Sheets variables are only needed if you use the stock sync or order export features.
 
 ### 4. Run the app

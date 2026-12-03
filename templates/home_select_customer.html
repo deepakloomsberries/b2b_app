@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% from "_macros.html" import page_header, empty_state with context %}
 
-{% block title %}Home · B2B Order App{% endblock %}
+{% block title %}Home · {{ brand_name }} Sales{% endblock %}
 {% block body_class %}home-page{% endblock %}
 
 {% block content %}
 {% set first_name = ((session.get('user') or {}).get('name') or 'there').split(' ')[0] %}
-{% call page_header('Hello, ' ~ first_name, subtitle="Here's your sales day at a glance.", cls='home-header') %}{% endcall %}
+{% call page_header('Hello, ' ~ first_name, subtitle="Today", cls='home-header') %}{% endcall %}
 
 <section class="quick-actions{% if session.get('user', {}).get('role') == 'admin' %} has-admin{% endif %}" aria-label="Quick actions">
     <a class="quick-action primary" href="{{ url_for('customers_list') }}">
-        <span class="icon-chip">{{ icon('cart') }}</span>
+        <span class="qa-icon">{{ icon('cart') }}</span>
         <span class="quick-action-text">
             <strong>New order</strong>
             <small>Pick a buyer and start selling</small>
@@ -18,42 +18,42 @@
         {{ icon('arrow-right', 'quick-action-arrow') }}
     </a>
     <a class="quick-action" href="{{ url_for('customer_new') }}">
-        <span class="icon-chip green">{{ icon('user-plus') }}</span>
+        <span class="qa-icon">{{ icon('user-plus') }}</span>
         <span class="quick-action-text"><strong>Add buyer</strong><small>Register a new shop</small></span>
     </a>
     <a class="quick-action" href="{{ url_for('drafts_list') }}">
-        <span class="icon-chip amber">{{ icon('file-text') }}</span>
+        <span class="qa-icon">{{ icon('file-text') }}</span>
         <span class="quick-action-text"><strong>Drafts</strong><small>{{ draft_orders }} saved</small></span>
-        {% if draft_orders %}<span class="badge amber quick-action-count">{{ draft_orders }}</span>{% endif %}
+        {% if draft_orders %}<span class="badge quick-action-count">{{ draft_orders }}</span>{% endif %}
     </a>
     <a class="quick-action" href="{{ url_for('orders_list') }}" id="order-history-tile" data-mobile-href="{{ url_for('orders_mobile') }}">
-        <span class="icon-chip violet">{{ icon('receipt') }}</span>
+        <span class="qa-icon">{{ icon('receipt') }}</span>
         <span class="quick-action-text"><strong>Orders</strong><small>History and tracking</small></span>
     </a>
     <a class="quick-action" href="{{ url_for('dashboard_mobile') }}">
-        <span class="icon-chip cyan">{{ icon('chart') }}</span>
+        <span class="qa-icon">{{ icon('chart') }}</span>
         <span class="quick-action-text"><strong>Order status</strong><small>Pipeline by stage</small></span>
     </a>
     {% if session.get('user', {}).get('role') == 'admin' %}
         <a class="quick-action" href="{{ url_for('admin') }}">
-            <span class="icon-chip gray">{{ icon('settings') }}</span>
+            <span class="qa-icon">{{ icon('settings') }}</span>
             <span class="quick-action-text"><strong>Admin</strong><small>Catalogue, users, settings</small></span>
         </a>
     {% endif %}
 </section>
 
-<section class="stat-grid home-stats" aria-label="This month">
-    <div class="stat-card">
-        <div class="stat-card-top"><span class="stat-label">Buyers</span><span class="icon-chip">{{ icon('store') }}</span></div>
-        <div class="stat-value">{{ total_buyers }}</div>
+<section class="home-stats" aria-label="This month">
+    <div class="home-stat">
+        <span class="stat-label">Buyers</span>
+        <span class="stat-value">{{ total_buyers }}</span>
     </div>
-    <div class="stat-card">
-        <div class="stat-card-top"><span class="stat-label">Orders this month</span><span class="icon-chip violet">{{ icon('receipt') }}</span></div>
-        <div class="stat-value">{{ orders_this_month }}</div>
+    <div class="home-stat">
+        <span class="stat-label">Orders this month</span>
+        <span class="stat-value">{{ orders_this_month }}</span>
     </div>
-    <div class="stat-card stat-wide">
-        <div class="stat-card-top"><span class="stat-label">Revenue this month</span><span class="icon-chip green">{{ icon('trending') }}</span></div>
-        <div class="stat-value"><small>SAR</small> {{ revenue_this_month|money }}</div>
+    <div class="home-stat home-stat-wide">
+        <span class="stat-label">Revenue this month</span>
+        <span class="stat-value"><small>SAR</small> {{ revenue_this_month|money }}</span>
     </div>
 </section>
 
@@ -125,7 +125,7 @@
                 <ul class="activity-list">
                     {% for item in recent_activity %}
                         <li>
-                            <span class="icon-chip {{ 'violet' if item.action == 'Order placed' else 'green' }}">{{ icon('receipt' if item.action == 'Order placed' else 'user-plus') }}</span>
+                            <span class="activity-icon">{{ icon('receipt' if item.action == 'Order placed' else 'user-plus') }}</span>
                             <a class="activity-main" href="{{ item.link }}">
                                 <strong>{{ item.reference }}</strong>
                                 <small>{{ item.action }} · {{ item.timestamp|format_dt }}</small>

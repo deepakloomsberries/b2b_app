@@ -80,7 +80,9 @@
                             ${item.image_url ? `<img src="${esc(item.image_url)}" alt="" loading="lazy">` : `<div class="placeholder">${icon('image')}</div>`}
                         </div>
                         <div class="order-detail-body">
-                            <strong>${esc(item.display_title || item.title || item.sku)}</strong>
+                            ${item.brand ? `<small class="order-detail-brand">${esc(item.brand)}</small>` : ''}
+                            <strong>${esc(item.name || item.display_title || item.title || item.sku)}</strong>
+                            ${item.details ? `<span class="order-detail-details">${esc(item.details)}</span>` : ''}
                             <span>SKU ${esc(item.sku)}</span>
                         </div>
                         <div class="order-detail-amount">

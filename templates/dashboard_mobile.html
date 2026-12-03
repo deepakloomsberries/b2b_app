@@ -1,23 +1,22 @@
 {% extends "base.html" %}
 {% from "_macros.html" import page_header with context %}
 
-{% block title %}Order status · B2B Order App{% endblock %}
+{% block title %}Order status · {{ brand_name }} Sales{% endblock %}
 {% block body_class %}status-page{% endblock %}
 
 {% block content %}
-{% set tones = {'submitted': '', 'accepted': 'violet', 'packed': 'amber', 'shipped': 'cyan', 'delivered': 'green', 'cancelled': 'gray'} %}
 {% call page_header('Order status', subtitle='Where every order is right now.', back=url_for('home')) %}
     <a class="icon-button" href="{{ url_for('orders_mobile') }}" aria-label="All orders" title="All orders">{{ icon('list') }}</a>
 {% endcall %}
 
 <section class="stat-grid status-summary">
     <a class="stat-card stat-link-card" href="{{ today_link }}">
-        <div class="stat-card-top"><span class="stat-label">Orders today</span><span class="icon-chip">{{ icon('calendar') }}</span></div>
+        <div class="stat-card-top"><span class="stat-label">Orders today</span></div>
         <div class="stat-value">{{ todays_orders }}</div>
         <span class="stat-foot">View today's orders {{ icon('arrow-right') }}</span>
     </a>
     <div class="stat-card">
-        <div class="stat-card-top"><span class="stat-label">Open orders</span><span class="icon-chip amber">{{ icon('clock') }}</span></div>
+        <div class="stat-card-top"><span class="stat-label">Open orders</span></div>
         <div class="stat-value">{{ open_orders }}</div>
         <span class="stat-foot muted">of {{ total_orders }} order{{ '' if total_orders == 1 else 's' }} in total</span>
     </div>
@@ -41,7 +40,7 @@
         <div class="status-tiles">
             {% for tile in tiles %}
                 <a class="status-tile" href="{{ tile.link }}">
-                    <span class="icon-chip {{ tones.get(tile.status, '') }}">{{ icon(tile.icon) }}</span>
+                    <span class="status-dot {{ tile.status }}" aria-hidden="true"></span>
                     <span class="status-tile-text">
                         <strong>{{ tile.count }}</strong>
                         <span>{{ tile.label }}</span>
