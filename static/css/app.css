@@ -915,8 +915,7 @@ body.no-scroll {
 /* 5. Components ----------------------------------------------------------- */
 
 /* Buttons */
-.button,
-.outline-button {
+.button {
     --btn-bg: var(--primary);
     --btn-fg: #fff;
     --btn-border: transparent;
@@ -950,8 +949,7 @@ body.no-scroll {
     transform: translateY(1px);
 }
 
-.button:focus-visible,
-.outline-button:focus-visible {
+.button:focus-visible {
     outline: none;
     box-shadow: var(--ring);
 }
@@ -963,21 +961,18 @@ body.no-scroll {
     box-shadow: none;
 }
 
-.button .icon,
-.outline-button .icon {
+.button .icon {
     width: 18px;
     height: 18px;
 }
 
-.button.secondary,
-.outline-button {
+.button.secondary {
     --btn-bg: var(--surface);
     --btn-fg: var(--text);
     --btn-border: var(--border-strong);
 }
 
-.button.secondary:not(:disabled):hover,
-.outline-button:hover {
+.button.secondary:not(:disabled):hover {
     --btn-bg: var(--surface-2);
     --btn-border: #c3ccd8;
 }
@@ -1018,8 +1013,7 @@ body.no-scroll {
     --btn-bg: #15803d;
 }
 
-.button.small,
-.outline-button {
+.button.small {
     height: 36px;
     padding: 0 12px;
     font-size: 13px;
@@ -1048,8 +1042,7 @@ body.no-scroll {
         height: 40px;
     }
 
-    .button.small,
-    .outline-button {
+    .button.small {
         height: 32px;
     }
 
@@ -1923,10 +1916,6 @@ dialog.modal[open] {
     font-weight: 700;
 }
 
-.modal-header .back-button {
-    margin-left: -8px;
-}
-
 .modal-footer {
     display: flex;
     justify-content: flex-end;
@@ -1951,24 +1940,6 @@ dialog.modal[open] {
         padding-bottom: calc(20px + var(--safe-bottom));
         border-radius: 22px 22px 0 0;
     }
-}
-
-/* Legacy round back button used inside dialogs */
-.back-button {
-    display: inline-grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--r);
-    background: transparent;
-    color: var(--text-2);
-    cursor: pointer;
-}
-
-.back-button:hover {
-    background: rgba(15, 23, 42, 0.06);
 }
 
 /* Pagination */
