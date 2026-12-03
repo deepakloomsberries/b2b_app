@@ -46,7 +46,7 @@
             {% for product in products %}
                 <li class="admin-list-item{% if edit_product and edit_product.sku == product.sku %} is-editing{% endif %}">
                     {% if product.image_url %}
-                        <img src="{{ product.image_url }}" alt="" loading="lazy" decoding="async">
+                        <img src="{{ thumb(product.image_url) }}" alt="" loading="lazy" decoding="async">
                     {% else %}
                         <span class="admin-thumb-placeholder">{{ icon('image') }}</span>
                     {% endif %}

@@ -25,6 +25,7 @@ A self-hosted B2B order capture app built with Flask, SQLite, and optional Googl
 - My account: every user can change their own password (other devices are signed out)
 - Optional: salesmen see only their own orders (Admin > Settings > Orders)
 - Devices stay signed in for 30 days after they were last used (1 to 90 days, Admin > Settings > Signing in)
+- Fast on mobile data: phones get small copies of catalogue pictures (made once, kept in `image_cache/` beside the database) and keep them, keep CSS/JS between visits, and start loading a page as soon as a link is touched. `IMAGE_THUMBNAILS=off` serves original pictures only
 - Automatic daily database backup (last 14 kept in `backups/` beside the database; `AUTO_BACKUP=off` disables)
 
 ## Setup

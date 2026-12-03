@@ -544,3 +544,74 @@ if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/service-worker.js').catch(() => {});
     });
 }
+
+/* ---- Speed: start loading a page the moment a finger touches its link ----
+   A tap takes a fraction of a second from touch to release; the service
+   worker uses that time to fetch the page, so it appears sooner. Only pages
+   that just show information are fetched early (never sign-out, downloads or
+   anything that changes data), and not when the phone asks to save data. */
+(function () {
+    if (!('serviceWorker' in navigator)) {
+        return;
+    }
+    const PREFETCHABLE = [
+        /^\/$/, /^\/customers$/, /^\/customers\/new$/, /^\/customers\/\d+$/, /^\/catalog\/\d+$/,
+        /^\/orders$/, /^\/orders-mobile$/, /^\/drafts$/, /^\/dashboard-mobile$/, /^\/account$/,
+        /^\/admin$/, /^\/admin\/items$/,
+    ];
+    const sentAt = new Map();
+    const worker = () => navigator.serviceWorker.controller;
+    const savingData = () => Boolean(navigator.connection && navigator.connection.saveData);
+
+    const prefetch = (link) => {
+        const controller = worker();
+        if (!controller || savingData() || !link || !link.href) {
+            return;
+        }
+        if ((link.target && link.target !== '_self') || link.hasAttribute('download') || 'noPrefetch' in link.dataset) {
+            return;
+        }
+        let url;
+        try {
+            url = new URL(link.href, window.location.href);
+        } catch (error) {
+            return;
+        }
+        url.hash = '';
+        const here = new URL(window.location.href);
+        here.hash = '';
+        if (url.origin !== window.location.origin || url.href === here.href) {
+            return;
+        }
+        if (!PREFETCHABLE.some((rule) => rule.test(url.pathname))) {
+            return;
+        }
+        const last = sentAt.get(url.href);
+        if (last && Date.now() - last < 10000) {
+            return;
+        }
+        sentAt.set(url.href, Date.now());
+        controller.postMessage({ type: 'prefetch', url: url.href });
+    };
+    const linkFrom = (event) => (event.target && event.target.closest ? event.target.closest('a[href]') : null);
+
+    document.addEventListener('touchstart', (event) => prefetch(linkFrom(event)), { passive: true, capture: true });
+    document.addEventListener('mousedown', (event) => prefetch(linkFrom(event)), { passive: true, capture: true });
+    let hoverTimer = null;
+    document.addEventListener('mouseover', (event) => {
+        const link = linkFrom(event);
+        window.clearTimeout(hoverTimer);
+        if (link) {
+            hoverTimer = window.setTimeout(() => prefetch(link), 80);
+        }
+    }, { passive: true });
+
+    // Pages hand the worker a list of pictures to keep ready (see catalog.js).
+    window.warmPictures = (urls) => {
+        const controller = worker();
+        if (!controller || savingData() || !urls || !urls.length) {
+            return;
+        }
+        controller.postMessage({ type: 'warm', urls: Array.from(urls), version: window.thumbVersion || '' });
+    };
+})();

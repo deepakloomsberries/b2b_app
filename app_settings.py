@@ -52,6 +52,9 @@ SETTINGS = {
     # A small "Ordered before" button in the catalogue plus the "Ordered 3 times" note.
     "show_ordered_before": {"type": "bool", "default": True},
     "low_stock_threshold": {"type": "int", "default": 5, "min": 0, "max": 9999},
+    # Internal: raised by Admin > Pictures > "Refresh all pictures" so phones and
+    # the server fetch every picture again.
+    "image_version": {"type": "int", "default": 1, "min": 1, "max": 1_000_000_000},
     # --- Region ----------------------------------------------------------------
     "timezone": {"type": "choice", "default": timeutil.DEFAULT_TIMEZONE, "choices": list(timeutil.TIMEZONES)},
     # --- Orders & stock -------------------------------------------------------

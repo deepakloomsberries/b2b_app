@@ -23,6 +23,8 @@ def app_module(tmp_path, monkeypatch):
     monkeypatch.setenv("ADMIN_PASSWORD", "Adminpass123!")
     monkeypatch.delenv("GOOGLE_SERVICE_ACCOUNT_JSON", raising=False)
     monkeypatch.setenv("AUTO_BACKUP", "off")  # tests that need it turn it on
+    monkeypatch.setenv("IMAGE_WARMUP", "off")  # no background picture work during tests
+    monkeypatch.setenv("IMAGE_CACHE_DIR", str(tmp_path / "image_cache"))
 
     import app as appmod
 

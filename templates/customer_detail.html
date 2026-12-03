@@ -117,7 +117,7 @@
                             {% set parts = product_parts(item.title, item.sku) %}
                             <li class="{{ '' if item.is_active else 'is-gone' }}">
                                 <span class="usual-thumb">
-                                    {% if item.image_url %}<img src="{{ item.image_url }}" alt="" loading="lazy" decoding="async">{% else %}{{ icon('image') }}{% endif %}
+                                    {% if item.image_url %}<img src="{{ thumb(item.image_url) }}" alt="" loading="lazy" decoding="async">{% else %}{{ icon('image') }}{% endif %}
                                 </span>
                                 <span class="usual-text">
                                     <strong>{{ parts.name }}</strong>

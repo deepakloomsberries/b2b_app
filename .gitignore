@@ -28,6 +28,7 @@ Thumbs.db
 # Uploads / generated files
 static/uploads/
 backups/
+image_cache/
 
 # Logs
 *.log

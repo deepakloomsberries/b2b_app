@@ -49,6 +49,7 @@ from db import get_db, get_db_path, init_db, now_iso, set_setting
 import app_settings as settings_registry
 from app_settings import load_settings
 import backups
+import images
 import google_sheets
 import timeutil
 
@@ -121,7 +122,9 @@ app.secret_key = os.getenv("FLASK_SECRET_KEY") or stored_secret_key(secret_key_p
 app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024  # catalogue files and pictures
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-app.config["SESSION_REFRESH_EACH_REQUEST"] = True
+# The cookie is renewed by refresh_login() on page views only, so pictures
+# and files are not each sent a new cookie.
+app.config["SESSION_REFRESH_EACH_REQUEST"] = False
 app.config["SESSION_PERMANENT"] = True
 # The longest a login cookie is ever accepted. How long people actually stay
 # signed in is the "login_days" setting, checked on every request.
@@ -215,11 +218,15 @@ def daily_housekeeping():
             ((datetime.utcnow() - timedelta(days=7)).isoformat(),),
         )
         conn.commit()
+    try:
+        images.prune(load_settings(refresh=True)["image_version"])
+    except Exception as exc:  # noqa: BLE001
+        print(f"[pictures] clean-up skipped: {exc}", flush=True)
 
 
 @app.before_request
 def daily_backup():
-    if request.endpoint in {"static", "service_worker"}:
+    if request.endpoint in {"static", "service_worker", "image_thumbnail"}:
         return None
     try:
         backups.ensure_daily_backup(local_now().strftime("%Y-%m-%d"), after=daily_housekeeping)
@@ -235,6 +242,8 @@ def require_login():
         return None
     if not session.get("user"):
         return redirect(url_for("login"))
+    if request.endpoint == "image_thumbnail":
+        return None  # pictures: being signed in is enough, keep them fast
     if not refresh_login():
         session.clear()
         flash("Please sign in again.", "info")
@@ -318,6 +327,128 @@ def get_csrf_token():
 
 
 app.jinja_env.globals["csrf_token"] = get_csrf_token
+
+
+@app.before_request
+def skip_prefetch_with_messages():
+    """A page opened ahead of a tap must not use up a message meant for the
+    page the person is on; those requests are simply answered later."""
+    if request.headers.get("X-Prefetch") and session.get("_flashes"):
+        return "", 204
+    return None
+
+
+# ---- Pictures: phone-sized copies (see images.py) -------------------------------
+def image_version():
+    return load_settings()["image_version"]
+
+
+def thumb(src, width=images.SMALL):
+    """Address of the phone-sized copy of a picture, for templates."""
+    if not src:
+        return ""
+    return images.thumb_url(str(src).strip(), width, image_version())
+
+
+app.jinja_env.globals["thumb"] = thumb
+app.jinja_env.globals["thumbs_on"] = images.enabled
+
+
+def known_picture(src):
+    """Only pictures the catalogue actually uses are copied (never any address)."""
+    with get_db() as conn:
+        return conn.execute(
+            "SELECT 1 FROM products WHERE ? IN (image_url, image_url_1, image_url_2, image_url_3, image_url_4) "
+            "UNION ALL SELECT 1 FROM categories WHERE image_url = ? "
+            "UNION ALL SELECT 1 FROM subcategories WHERE image_url = ? "
+            "UNION ALL SELECT 1 FROM sub_subcategories WHERE image_url = ? LIMIT 1",
+            (src, src, src, src),
+        ).fetchone() is not None
+
+
+def picture_sources():
+    """(small, large): pictures to prepare ahead. Small copies of every picture,
+    card pictures first; large copies only of each product's main photo (the
+    first one product details shows; the others are made when opened)."""
+    def clean(values):
+        seen, out = set(), []
+        for value in values:
+            value = (value or "").strip()
+            if value and value not in seen:
+                seen.add(value)
+                out.append(value)
+        return out
+
+    with get_db() as conn:
+        cards = [
+            row[0] for row in conn.execute(
+                "SELECT image_url FROM categories UNION ALL SELECT image_url FROM subcategories "
+                "UNION ALL SELECT image_url FROM sub_subcategories"
+            ).fetchall()
+        ]
+        product_rows = conn.execute(
+            "SELECT image_url, image_url_1, image_url_2, image_url_3, image_url_4 FROM products "
+            "ORDER BY is_active DESC, COALESCE(sort_order, 999999), title"
+        ).fetchall()
+    product_pictures, main_pictures = [], []
+    for row in product_rows:
+        ordered = [row["image_url_1"], row["image_url_2"], row["image_url_3"], row["image_url_4"], row["image_url"]]
+        product_pictures.extend(ordered)
+        main_pictures.extend([value for value in ordered if (value or "").strip()][:1])
+    return clean(cards + product_pictures), clean(main_pictures)
+
+
+@app.before_request
+def prepare_pictures():
+    if request.endpoint in {None, "static", "service_worker", "image_thumbnail", "login"}:
+        return None
+    if not session.get("user"):
+        return None
+    try:
+        images.ensure_warmup(
+            load_settings().get("catalog_version"),
+            # Read fresh from the database when called from the background thread.
+            lambda: load_settings()["image_version"],
+            picture_sources,
+            app.static_folder,
+        )
+    except Exception as exc:  # noqa: BLE001 - never block a page for this
+        print(f"[pictures] could not start: {exc}", flush=True)
+    return None
+
+
+THUMB_CACHE_SECONDS = 30 * 86400
+
+
+@app.route("/img/<int:width>")
+def image_thumbnail(width):
+    """The phone-sized copy of a catalogue picture.
+
+    Ready copies are kept by the phone for 30 days. A picture without a copy
+    yet is sent as the original (as before) while the copy is made.
+    """
+    src = (request.args.get("src") or "").strip()
+    if width not in images.WIDTHS or not images.is_proxyable(src):
+        return "", 404
+    if not images.enabled():
+        return redirect(src)
+    version = image_version()
+    if request.args.get("v") != str(version):
+        response = redirect(images.thumb_url(src, width, version))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+    path = images.cache_path(src, width, version)
+    if os.path.exists(path):
+        images.touch(path)
+        response = send_file(path, mimetype=images.MIMETYPE, conditional=True, max_age=THUMB_CACHE_SECONDS)
+        response.headers["Cache-Control"] = f"private, max-age={THUMB_CACHE_SECONDS}"
+        return response
+    if not known_picture(src):
+        return "", 404
+    images.request_build(src, width, version, app.static_folder)
+    response = redirect(src)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.before_request
@@ -3220,6 +3351,7 @@ ADMIN_ACTION_SECTIONS = {
     "adjust_stock": "catalogue",
     "retry_exports": "overview",
     "backup_now": "overview",
+    "refresh_pictures": "images",
     "add_category_image": "images",
     "add_subcategory_image": "images",
     "add_sub_subcategory_image": "images",
@@ -3771,6 +3903,14 @@ def admin():
                     conn.commit()
             else:
                 warning = msg
+        elif action == "refresh_pictures":
+            next_version = image_version() + 1
+            set_setting("image_version", str(next_version))
+            settings_registry.invalidate()
+            with get_db() as conn:
+                log_audit(conn, "pictures_refreshed", "settings", {"image_version": next_version})
+                conn.commit()
+            message = "Pictures will be fetched again from their original addresses over the next few minutes."
         elif action == "backup_now":
             try:
                 path = backups.create_backup(local_now().strftime("%Y-%m-%d"))
@@ -4567,6 +4707,7 @@ def admin():
         sub_fallback=sub_fallback,
         type_fallback=type_fallback,
         picture_stats=picture_stats,
+        picture_copies=images.stats(image_version()) if images.enabled() else None,
         overview=overview,
         setup_steps=setup_steps,
         admin_customers=admin_customers,
@@ -4979,6 +5120,18 @@ def admin_items():
         product_has_more=total_products > (product_offset + product_limit_value),
         edit_product=edit_product,
     )
+
+
+@app.after_request
+def set_cache_headers(response):
+    """Files whose address changes with every update (?v=...) and uploaded
+    pictures (unique names) never change, so phones can keep them."""
+    if request.endpoint == "static" and response.status_code in (200, 304):
+        if request.args.get("v") or request.path.startswith("/static/uploads/"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
 
 
 @app.after_request

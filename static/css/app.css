@@ -7901,6 +7901,24 @@ dialog.modal.modal-confirm {
     margin-top: 1px;
 }
 
+.picture-copies {
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+}
+
+.picture-copies > span {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.picture-copies form {
+    margin-left: auto;
+}
+
 .picture-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

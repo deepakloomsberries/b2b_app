@@ -58,7 +58,7 @@
                 <button type="button" class="cat-card category-chip" data-category="{{ category }}">
                     <span class="cat-card-media">
                         {% if category_images.get(category) %}
-                            <img src="{{ category_images.get(category) }}" alt="" loading="lazy" decoding="async" width="200" height="200">
+                            <img src="{{ thumb(category_images.get(category)) }}" alt="" loading="lazy" decoding="async" width="200" height="200">
                         {% else %}
                             <span class="cat-card-initial" aria-hidden="true">{{ category[:1] }}</span>
                         {% endif %}
@@ -78,7 +78,7 @@
                         <button type="button" class="cat-card cat-card-sm subcategory-chip" data-subcategory="{{ subcategory }}" data-category="{{ category }}">
                             <span class="cat-card-media">
                                 {% if picture %}
-                                    <img src="{{ picture }}" alt="" loading="lazy" decoding="async" width="150" height="150">
+                                    <img src="{{ thumb(picture) }}" alt="" loading="lazy" decoding="async" width="150" height="150">
                                 {% else %}
                                     <span class="cat-card-initial" aria-hidden="true">{{ subcategory[:1] }}</span>
                                 {% endif %}
@@ -101,7 +101,7 @@
                         <button type="button" class="cat-card cat-card-xs subsubcategory-chip" data-subsubcategory="{{ sub_subcategory }}" data-subcategory="{{ subcategory }}">
                             <span class="cat-card-media">
                                 {% if picture %}
-                                    <img src="{{ picture }}" alt="" loading="lazy" decoding="async" width="124" height="124">
+                                    <img src="{{ thumb(picture) }}" alt="" loading="lazy" decoding="async" width="124" height="124">
                                 {% else %}
                                     <span class="cat-card-initial" aria-hidden="true">{{ sub_subcategory[:1] }}</span>
                                 {% endif %}

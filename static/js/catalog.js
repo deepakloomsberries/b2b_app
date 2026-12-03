@@ -13,6 +13,9 @@ const CURRENCY = typeof _settings.currency_symbol === 'string'
     ? _settings.currency_symbol
     : 'SAR';
 const PAGE_SIZE = 24;
+/* Pictures: small copies on cards and lists, a larger one in product details. */
+const thumb = (src) => (typeof window.thumbUrl === 'function' ? window.thumbUrl(src, 480) : src);
+const largePicture = (src) => (typeof window.thumbUrl === 'function' ? window.thumbUrl(src, 1200) : src);
 const RENDER_BATCH_SIZE = 24;
 
 const productList = document.getElementById('product-list');
@@ -556,7 +559,7 @@ const createProductCard = (product) => {
         <div class="product-image">
             ${
                 images.length
-                    ? `<img src="${escapeHtml(images[0])}" alt="" loading="lazy" decoding="async" width="240" height="240">`
+                    ? `<img src="${escapeHtml(thumb(images[0]))}" alt="" loading="lazy" decoding="async" width="240" height="240">`
                     : `<div class="placeholder">${iconSvg('image')}</div>`
             }
             <span class="in-cart-badge" aria-hidden="true">${iconSvg('cart')}<span class="in-cart-qty">0</span></span>
@@ -838,6 +841,29 @@ const applyFilters = ({ keepVisible = false } = {}) => {
         }
     }
     window.requestAnimationFrame(handleScrollLoad);
+    warmCategoryPictures();
+};
+
+/* Ask the phone to fetch the rest of this category's pictures while idle,
+   so scrolling down shows them straight away. */
+let warmTimer = null;
+const warmCategoryPictures = () => {
+    if (typeof window.warmPictures !== 'function') {
+        return;
+    }
+    window.clearTimeout(warmTimer);
+    warmTimer = window.setTimeout(() => {
+        const inView = (product) =>
+            activeCategory === ORDERED
+                ? Boolean(orderedCounts[product.sku])
+                : !activeCategory || product.category === activeCategory;
+        const urls = productData
+            .filter(inView)
+            .map((product) => getImages(product)[0])
+            .filter(Boolean)
+            .map(thumb);
+        window.warmPictures(urls);
+    }, 1500);
 };
 
 const setVisibleCards = (cards) => {
@@ -932,13 +958,13 @@ const setActivePdpImage = (index) => {
     pdpState.activeIndex = nextIndex;
     const mainImage = pdpImages?.querySelector('.pdp-main-image img');
     if (mainImage) {
-        mainImage.src = pdpState.images[nextIndex];
+        mainImage.src = largePicture(pdpState.images[nextIndex]);
     }
     pdpImages?.querySelectorAll('.pdp-thumb').forEach((thumb, thumbIndex) => {
         thumb.classList.toggle('active', thumbIndex === nextIndex);
     });
     if (fullscreenImage && fullscreenOverlay && !fullscreenOverlay.hidden) {
-        fullscreenImage.src = pdpState.images[nextIndex];
+        fullscreenImage.src = largePicture(pdpState.images[nextIndex]);
     }
 };
 
@@ -952,7 +978,7 @@ const openFullscreen = (index = pdpState.activeIndex) => {
     fullscreenOverlay.classList.toggle('single', pdpState.images.length < 2);
     fullscreenOverlay.hidden = false;
     setActivePdpImage(index);
-    fullscreenImage.src = pdpState.images[pdpState.activeIndex];
+    fullscreenImage.src = largePicture(pdpState.images[pdpState.activeIndex]);
     updateBodyScrollLock();
 };
 
@@ -977,7 +1003,7 @@ const buildImageGallery = (images = []) => {
         return;
     }
     const mainImage = document.createElement('img');
-    mainImage.src = limitedImages[0];
+    mainImage.src = largePicture(limitedImages[0]);
     mainImage.alt = pdpTitle?.textContent || 'Product image';
     main.appendChild(mainImage);
     const zoomHint = document.createElement('span');
@@ -997,7 +1023,7 @@ const buildImageGallery = (images = []) => {
             thumbButton.setAttribute('aria-label', `Image ${index + 1}`);
             thumbButton.classList.toggle('active', index === 0);
             const thumbImage = document.createElement('img');
-            thumbImage.src = img;
+            thumbImage.src = thumb(img);
             thumbImage.alt = '';
             thumbButton.appendChild(thumbImage);
             thumbButton.addEventListener('click', () => setActivePdpImage(index));
@@ -1115,7 +1141,7 @@ function renderSearchResults(term) {
         item.className = 'search-card';
         item.innerHTML = `
             <div class="search-thumb">
-                ${image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy">` : `<div class="placeholder">${iconSvg('image')}</div>`}
+                ${image ? `<img src="${escapeHtml(thumb(image))}" alt="" loading="lazy">` : `<div class="placeholder">${iconSvg('image')}</div>`}
             </div>
             <div class="search-content">
                 <div class="search-title">${brand ? `<span class="search-brand">${escapeHtml(brand)}</span> ` : ''}${escapeHtml(name)}</div>
@@ -1424,6 +1450,14 @@ loadDraft();
 updateSubcategoryOptions();
 updateTotals();
 renderProducts();
+// Every card picture on this page (other categories' subcategories too), so
+// switching category shows them at once.
+window.setTimeout(() => {
+    if (typeof window.warmPictures === 'function') {
+        const cards = Array.from(document.querySelectorAll('.catalog-filters img')).map((img) => img.getAttribute('src'));
+        window.warmPictures(cards.filter(Boolean));
+    }
+}, 2500);
 if (Object.keys(orderedCounts).length && new URLSearchParams(window.location.search).get('show') === 'ordered') {
     setActiveCategory(ORDERED);
 }

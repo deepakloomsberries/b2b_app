@@ -33,9 +33,9 @@
 <article class="picture-tile" data-name="{{ (name ~ ' ' ~ (parent or ''))|lower }}">
     <div class="picture-thumb">
         {% if image_url %}
-            <img src="{{ image_url }}" alt="" loading="lazy" decoding="async">
+            <img src="{{ thumb(image_url) }}" alt="" loading="lazy" decoding="async">
         {% elif fallback %}
-            <img src="{{ fallback }}" alt="" loading="lazy" decoding="async" class="is-fallback">
+            <img src="{{ thumb(fallback) }}" alt="" loading="lazy" decoding="async" class="is-fallback">
             <span class="picture-flag">Product photo</span>
         {% else %}
             <span class="picture-empty">{{ icon('image') }}</span>
@@ -428,6 +428,17 @@
             <input type="search" id="picture-search" placeholder="Find by name" aria-label="Find a picture by name" autocomplete="off">
         </label>
     </div>
+    {% if picture_copies is not none %}
+        <div class="admin-hint picture-copies">
+            {{ icon('image') }}
+            <span>Phones are sent small copies of these pictures and product photos, and keep them, so the catalogue fills in quickly. {{ picture_copies.count }} cop{{ 'y' if picture_copies.count == 1 else 'ies' }} ready ({{ '%.1f'|format(picture_copies.bytes / 1048576) }} MB); new pictures are copied the first time they are shown. Changed a picture but kept the same web address? Refresh them.</span>
+            <form method="post">
+                {{ csrf() }}{{ back_to('images') }}
+                <input type="hidden" name="action" value="refresh_pictures">
+                <button type="submit" class="button small secondary">{{ icon('refresh') }}<span>Refresh all pictures</span></button>
+            </form>
+        </div>
+    {% endif %}
     {% if settings.photo_fallback != 'off' %}
         <p class="admin-hint">{{ icon('info') }}<span>{{ 'Subcategories' if settings.photo_fallback == 'subcategories' else 'Subcategories and types' }} without a picture use one of their product photos (marked “Product photo”). You can change this in <a href="#settings/catalogue">Settings › Catalogue display</a>.</span></p>
     {% endif %}
@@ -510,7 +521,7 @@
                         <input type="checkbox" class="admin-row-select" name="skus" value="{{ product.sku }}"
                                form="bulk-delete-products-form" aria-label="Select {{ product.title }} for bulk delete">
                         {% if product.image_url %}
-                            <img src="{{ product.image_url }}" alt="" loading="lazy" decoding="async">
+                            <img src="{{ thumb(product.image_url) }}" alt="" loading="lazy" decoding="async">
                         {% else %}
                             <span class="admin-thumb-placeholder">{{ icon('image') }}</span>
                         {% endif %}

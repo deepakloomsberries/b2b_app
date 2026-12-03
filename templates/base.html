@@ -4,6 +4,18 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    {# Phone-sized copies of catalogue pictures (/img/...). Must build the same
+       address as thumb() in app.py so phones and the server share one copy. #}
+    <script>
+        window.thumbVersion = '{{ settings.image_version if thumbs_on() else '' }}';
+        window.thumbUrl = (function (version) {
+            return function (src, width) {
+                if (!src || !version) { return src || ''; }
+                if (!/^https?:\/\//i.test(src) && src.indexOf('/static/') !== 0) { return src; }
+                return '/img/' + (width || 480) + '?v=' + version + '&src=' + encodeURIComponent(src);
+            };
+        })(window.thumbVersion);
+    </script>
     <title>{% block title %}{{ brand_name }} Sales{% endblock %}</title>
     <link rel="manifest" href="{{ static_url('manifest.webmanifest') }}">
     <meta name="theme-color" content="#f5f4f2">

@@ -77,7 +77,7 @@
                 return `
                     <div class="order-detail-item">
                         <div class="order-detail-image">
-                            ${item.image_url ? `<img src="${esc(item.image_url)}" alt="" loading="lazy">` : `<div class="placeholder">${icon('image')}</div>`}
+                            ${item.image_url ? `<img src="${esc(window.thumbUrl ? window.thumbUrl(item.image_url, 480) : item.image_url)}" alt="" loading="lazy">` : `<div class="placeholder">${icon('image')}</div>`}
                         </div>
                         <div class="order-detail-body">
                             ${item.brand ? `<small class="order-detail-brand">${esc(item.brand)}</small>` : ''}

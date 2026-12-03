@@ -63,7 +63,7 @@
                          data-price="{{ item.price_base }}" data-floor="{{ item.price_floor }}" data-max="{{ item.price_base }}">
                     <div class="cart-image">
                         {% if item.image_url %}
-                            <img src="{{ item.image_url }}" alt="" loading="lazy" decoding="async">
+                            <img src="{{ thumb(item.image_url) }}" alt="" loading="lazy" decoding="async">
                         {% else %}
                             <div class="placeholder">{{ icon('image') }}</div>
                         {% endif %}

@@ -135,7 +135,8 @@ def test_subcategory_without_picture_uses_a_product_photo(client, db):
     customer_id = _seed_catalogue(db)
     html = client.get(f"/catalog/{customer_id}").data.decode()
     card = html[html.find('data-subcategory="Bath Towel"') - 200: html.find('data-subcategory="Bath Towel"') + 400]
-    assert "cat-card" in card and "https://img.example/towel.jpg" in card
+    # shown as its phone-sized copy (/img/...?src=<the product photo>)
+    assert "cat-card" in card and "src=https%3A%2F%2Fimg.example%2Ftowel.jpg" in card
 
     _save(client, {"settings_keys": "photo_fallback", "photo_fallback": "off"})
     html = client.get(f"/catalog/{customer_id}").data.decode()
