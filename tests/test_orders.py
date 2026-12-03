@@ -271,3 +271,28 @@ def test_customers_list_shows_most_recent_order_total(client, db):
     assert "2025" in snippet
     assert "value: SAR 60.00" in snippet
     assert "value: SAR 10.00" not in snippet
+
+
+def test_order_items_json_includes_order_details(client, db):
+    login(client)
+    customer_id = _seed_customer_and_product(db, stock_qty=10)
+    post_with_csrf(
+        client,
+        "/place_order",
+        {
+            "customer_id": str(customer_id),
+            "items_json": json.dumps([{"sku": "SKU-1", "qty": 3}]),
+            "order_remarks": "deliver after 5pm",
+        },
+        get_path=f"/catalog/{customer_id}",
+    )
+    with db() as conn:
+        order_number = conn.execute("SELECT order_number FROM orders").fetchone()[0]
+    data = client.get(f"/orders/{order_number}/items").get_json()
+    assert data["order_number"] == order_number
+    assert data["customer_name"] == "Cust"
+    assert data["remarks"] == "deliver after 5pm"
+    assert data["order_status"] == "submitted"
+    assert "vat_rate" in data and data["download_url"].endswith("/download")
+    item = data["items"][0]
+    assert item["sku"] == "SKU-1" and item["qty"] == 3 and item["title"] == "Widget"

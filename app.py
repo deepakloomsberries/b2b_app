@@ -1654,68 +1654,36 @@ def dashboard_mobile():
             (f"{today_label}%",),
         ).fetchone()[0]
 
+    pipeline = [
+        ("submitted", "New", "inbox"),
+        ("accepted", "Accepted", "check-circle"),
+        ("packed", "Packed", "package"),
+        ("shipped", "Shipped", "truck"),
+        ("delivered", "Delivered", "check"),
+        ("cancelled", "Cancelled", "x-circle"),
+    ]
     tiles = [
         {
-            "label": "Today's Order",
-            "count": todays_orders,
-            "class": "tile-today",
-            "icon": "🛒",
-            "link": url_for("orders_mobile", start_date=today_label, end_date=today_label),
-        },
-        {
-            "label": "To be processed",
-            "count": status_counts.get("submitted", 0),
-            "class": "tile-processing",
-            "icon": "📦",
-            "link": url_for("orders_mobile", status="submitted"),
-        },
-        {
-            "label": "Accepted",
-            "count": status_counts.get("accepted", 0),
-            "class": "tile-accepted",
-            "icon": "✅",
-            "link": url_for("orders_mobile", status="accepted"),
-        },
-        {
-            "label": "Shipped",
-            "count": status_counts.get("shipped", 0),
-            "class": "tile-shipped",
-            "icon": "🚚",
-            "link": url_for("orders_mobile", status="shipped"),
-        },
-        {
-            "label": "Delivered",
-            "count": status_counts.get("delivered", 0),
-            "class": "tile-delivered",
-            "icon": "📬",
-            "link": url_for("orders_mobile", status="delivered"),
-        },
-        {
-            "label": "Cancelled",
-            "count": status_counts.get("cancelled", 0),
-            "class": "tile-cancelled",
-            "icon": "❌",
-            "link": url_for("orders_mobile", status="cancelled"),
-        },
-        {
-            "label": "Delayed",
-            "count": 0,
-            "class": "tile-delayed",
-            "icon": "⏱️",
-            "link": url_for("orders_mobile", status="delayed"),
-        },
-        {
-            "label": "Rejected",
-            "count": 0,
-            "class": "tile-rejected",
-            "icon": "🚫",
-            "link": url_for("orders_mobile", status="rejected"),
-        },
+            "status": status,
+            "label": label,
+            "icon": icon_name,
+            "count": status_counts.get(status, 0),
+            "link": url_for("orders_mobile", status=status),
+        }
+        for status, label, icon_name in pipeline
     ]
+    total_orders = sum(tile["count"] for tile in tiles)
+    open_orders = sum(
+        tile["count"] for tile in tiles if tile["status"] not in ("delivered", "cancelled")
+    )
     return render_template(
         "dashboard_mobile.html",
         tiles=tiles,
         today_label=today_label,
+        todays_orders=todays_orders,
+        total_orders=total_orders,
+        open_orders=open_orders,
+        today_link=url_for("orders_mobile", start_date=today_label, end_date=today_label),
     )
 
 
@@ -2444,7 +2412,12 @@ def assign_order(order_number):
 def order_items(order_number):
     with get_db() as conn:
         order = conn.execute(
-            "SELECT id, order_number FROM orders WHERE order_number = ?",
+            "SELECT o.id, o.order_number, o.created_at, o.remarks, o.export_status, "
+            "COALESCE(o.order_status, 'submitted') AS order_status, "
+            "COALESCE(o.submitted_by, 'Unknown') AS submitted_by, "
+            "c.name AS customer_name "
+            "FROM orders o LEFT JOIN customers c ON o.customer_id = c.id "
+            "WHERE o.order_number = ?",
             (order_number,),
         ).fetchone()
         if not order:
@@ -2459,10 +2432,21 @@ def order_items(order_number):
         ).fetchall()
     return {
         "order_number": order["order_number"],
+        "customer_name": order["customer_name"] or "",
+        "created_at": order["created_at"],
+        "created_label": format_datetime(order["created_at"]),
+        "order_status": order["order_status"],
+        "export_status": order["export_status"],
+        "submitted_by": order["submitted_by"],
+        "remarks": order["remarks"] or "",
+        "vat_rate": get_vat_rate(),
+        "currency": get_setting("currency_symbol", "SAR"),
+        "download_url": url_for("download_order", order_number=order["order_number"]),
         "items": [
             {
                 "sku": item["sku"],
                 "title": item["title_snapshot"],
+                "display_title": clean_product_title(item["title_snapshot"], item["sku"]),
                 "qty": item["qty"],
                 "price": item["price_snapshot"],
                 "image_url": item["image_url"],

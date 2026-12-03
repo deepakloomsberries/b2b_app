@@ -1,40 +1,58 @@
 {% extends "base.html" %}
+{% from "_macros.html" import page_header with context %}
 
-{% block body_class %}mobile-dashboard-page mobile-ui{% endblock %}
+{% block title %}Order status · B2B Order App{% endblock %}
+{% block body_class %}status-page{% endblock %}
 
 {% block content %}
-<header class="app-header with-back">
-    <a class="back-button" href="{{ url_for('home') }}" aria-label="Back">←</a>
-    <h1>Dashboard</h1>
-    <div class="header-actions">
-        <a class="icon-button" href="{{ url_for('orders_mobile') }}" aria-label="Orders">🧾</a>
-    </div>
-</header>
+{% set tones = {'submitted': '', 'accepted': 'violet', 'packed': 'amber', 'shipped': 'cyan', 'delivered': 'green', 'cancelled': 'gray'} %}
+{% call page_header('Order status', subtitle='Where every order is right now.', back=url_for('home')) %}
+    <a class="icon-button" href="{{ url_for('orders_mobile') }}" aria-label="All orders" title="All orders">{{ icon('list') }}</a>
+{% endcall %}
 
-<section class="mobile-card welcome-card">
-    <div class="avatar-circle">{{ session.get('user', {}).get('name', 'A')[:1] }}</div>
-    <div>
-        <div class="welcome-label">Welcome</div>
-        <div class="welcome-name">{{ session.get('user', {}).get('name', 'Sales Rep') }}</div>
+<section class="stat-grid status-summary">
+    <a class="stat-card stat-link-card" href="{{ today_link }}">
+        <div class="stat-card-top"><span class="stat-label">Orders today</span><span class="icon-chip">{{ icon('calendar') }}</span></div>
+        <div class="stat-value">{{ todays_orders }}</div>
+        <span class="stat-foot">View today's orders {{ icon('arrow-right') }}</span>
+    </a>
+    <div class="stat-card">
+        <div class="stat-card-top"><span class="stat-label">Open orders</span><span class="icon-chip amber">{{ icon('clock') }}</span></div>
+        <div class="stat-value">{{ open_orders }}</div>
+        <span class="stat-foot muted">of {{ total_orders }} order{{ '' if total_orders == 1 else 's' }} in total</span>
     </div>
 </section>
 
-<section class="dashboard-tiles">
-    {% for tile in tiles %}
-        <a class="dashboard-tile {{ tile.class }}" href="{{ tile.link }}">
-            <div class="tile-icon" aria-hidden="true">{{ tile.icon }}</div>
-            <div class="tile-content">
-                <div class="tile-count">{{ tile.count }}</div>
-                <div class="tile-label">{{ tile.label }}</div>
+<section class="panel pipeline-panel">
+    <div class="panel-header">
+        <div>
+            <h2>Pipeline</h2>
+            <p>Tap a stage to see its orders.</p>
+        </div>
+    </div>
+    <div class="panel-body">
+        {% if total_orders %}
+            <div class="pipeline-bar" role="img" aria-label="{% for tile in tiles %}{{ tile.label }} {{ tile.count }}{{ ', ' if not loop.last }}{% endfor %}">
+                {% for tile in tiles if tile.count %}
+                    <span class="pipeline-seg {{ tile.status }}" style="flex-grow: {{ tile.count }}" title="{{ tile.label }}: {{ tile.count }}"></span>
+                {% endfor %}
             </div>
-        </a>
-    {% endfor %}
+        {% endif %}
+        <div class="status-tiles">
+            {% for tile in tiles %}
+                <a class="status-tile" href="{{ tile.link }}">
+                    <span class="icon-chip {{ tones.get(tile.status, '') }}">{{ icon(tile.icon) }}</span>
+                    <span class="status-tile-text">
+                        <strong>{{ tile.count }}</strong>
+                        <span>{{ tile.label }}</span>
+                    </span>
+                    {% if total_orders %}
+                        <span class="status-tile-share">{{ ((tile.count / total_orders) * 100)|round|int }}%</span>
+                    {% endif %}
+                    {{ icon('chevron-right', 'status-tile-arrow') }}
+                </a>
+            {% endfor %}
+        </div>
+    </div>
 </section>
-
-<nav class="mobile-bottom-nav">
-    <a class="active" href="{{ url_for('dashboard_mobile') }}">Dashboard</a>
-    <a href="{{ url_for('orders_mobile') }}">Orders</a>
-    <a href="{{ url_for('customers_list') }}">Buyers</a>
-    <a href="{{ url_for('home') }}">Home</a>
-</nav>
 {% endblock %}

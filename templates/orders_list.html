@@ -1,187 +1,209 @@
 {% extends "base.html" %}
+{% from "_macros.html" import page_header, empty_state with context %}
 
+{% block title %}Orders · B2B Order App{% endblock %}
 {% block body_class %}orders-page{% endblock %}
+{% block page_class %}page-wide{% endblock %}
 
 {% block content %}
-<header class="orders-header">
-    <div class="orders-header-left">
-        <a class="back-button" href="{{ url_for('home') }}" aria-label="Back">←</a>
-        <div>
-            <h1>{{ "Live Orders" if view_filter == "live" else "Order History" }}</h1>
-            <p class="muted">
-                {% if view_filter == "live" %}
-                    Open orders excluding delivered or cancelled.
-                {% else %}
-                    All orders in the system.
-                {% endif %}
-            </p>
-        </div>
-    </div>
-    <div class="orders-header-actions">
-        <a class="icon-button" aria-label="Refresh" href="{{ url_for('orders_list', view=view_filter) }}">⟳</a>
-    </div>
-</header>
+{% set can_manage = session.get('user', {}).get('role') in ['warehouse', 'admin'] %}
+{% set statuses = ["submitted", "accepted", "packed", "shipped", "delivered", "cancelled"] %}
+{% set active_filters = [buyer_query, order_query, status_filter, salesman_filter, start_date, end_date]|select|list|length %}
+{% call page_header('Orders', subtitle=('Open orders that are not yet delivered or cancelled.' if view_filter == 'live' else 'Every order placed in the app.'), back=url_for('home')) %}
+    <a class="icon-button" href="{{ url_for('orders_list', view=view_filter) }}" aria-label="Refresh" title="Refresh">{{ icon('refresh') }}</a>
+{% endcall %}
 
-<form class="orders-toolbar" method="get">
-    <div class="orders-tabs">
-        <a class="tab {% if view_filter == 'live' %}active{% endif %}" href="{{ url_for('orders_list', view='live') }}">Live Orders</a>
-        <a class="tab {% if view_filter != 'live' %}active{% endif %}" href="{{ url_for('orders_list', view='history') }}">Order History</a>
-    </div>
-    <div class="orders-filters">
+<div class="orders-topbar">
+    <nav class="segmented orders-tabs" aria-label="Order views">
+        <a class="{{ 'active' if view_filter == 'live' else '' }}" href="{{ url_for('orders_list', view='live') }}">{{ icon('clock') }}Live orders</a>
+        <a class="{{ 'active' if view_filter != 'live' else '' }}" href="{{ url_for('orders_list', view='history') }}">{{ icon('history') }}Order history</a>
+    </nav>
+</div>
+
+<details class="panel filter-panel" id="orders-filter-panel" {% if active_filters %}open{% endif %}>
+    <summary>
+        {{ icon('filter') }}
+        <span>Filters</span>
+        {% if active_filters %}<span class="badge blue">{{ active_filters }} active</span>{% endif %}
+        {{ icon('chevron-down', 'summary-chevron') }}
+    </summary>
+    <form class="orders-filters" method="get">
         <input type="hidden" name="view" value="{{ view_filter }}">
         <input type="hidden" name="page" value="1">
-        <label>
-            Submitted Start
-            <input type="date" name="start_date" value="{{ start_date }}">
-        </label>
-        <label>
-            Submitted End
-            <input type="date" name="end_date" value="{{ end_date }}">
-        </label>
-        <label>
-            Buyer Name
-            <input type="text" name="buyer" placeholder="Search buyer" value="{{ buyer_query }}">
-        </label>
-        <label>
-            Order ID
-            <input type="text" name="order_id" placeholder="Order number" value="{{ order_query }}">
-        </label>
-        <label>
-            Salesman
-            <select name="salesman">
-                <option value="">All</option>
-                {% for name in salesmen %}
-                    <option value="{{ name }}" {% if salesman_filter == name %}selected{% endif %}>{{ name }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <label>
-            Status
-            <select name="status">
-                <option value="">All</option>
-                {% for status in ["submitted", "accepted", "packed", "shipped", "delivered", "cancelled"] %}
-                    <option value="{{ status }}" {% if status_filter == status %}selected{% endif %}>{{ status|capitalize }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <label>
-            Orders per page
-            <select name="limit">
-                {% for option in [25, 50, 100, 200] %}
-                    <option value="{{ option }}" {% if limit_value == option %}selected{% endif %}>{{ option }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <button class="button secondary small" type="submit">Search</button>
-        {% if buyer_query or order_query or status_filter or salesman_filter or start_date or end_date %}
-            <a class="button secondary small" href="{{ url_for('orders_list', view=view_filter) }}">Clear filters</a>
-        {% endif %}
-    </div>
-</form>
-
-<form class="orders-bulk" method="post" action="{{ url_for('orders_bulk_action') }}" id="bulk-form">
-    {% include "_csrf_field.html" %}
-    <input type="hidden" name="order_numbers" id="bulk-order-numbers">
-    <input type="hidden" name="bulk_action" id="bulk-action">
-    <input type="hidden" name="view" value="{{ view_filter }}">
-    <div class="bulk-controls">
-        <label>
-            Bulk Status
-            <select name="bulk_status" id="bulk-status">
-                {% for status in ["submitted", "accepted", "packed", "shipped", "delivered", "cancelled"] %}
-                    <option value="{{ status }}">{{ status|capitalize }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <button class="button secondary small" type="submit" data-action="status">Update Status</button>
-        <button class="button secondary small" type="submit" data-action="export_csv">Export CSV</button>
-        <button class="button secondary small" type="submit" data-action="export_pdf">Export PDF</button>
-    </div>
-</form>
+        <div class="filter-grid">
+            <label class="field">
+                <span class="field-label">Buyer</span>
+                <input type="search" name="buyer" placeholder="Buyer name or code" value="{{ buyer_query }}" autocomplete="off">
+            </label>
+            <label class="field">
+                <span class="field-label">Order ID</span>
+                <input type="search" name="order_id" placeholder="ORD-…" value="{{ order_query }}" autocomplete="off">
+            </label>
+            <label class="field">
+                <span class="field-label">From</span>
+                <input type="date" name="start_date" value="{{ start_date }}">
+            </label>
+            <label class="field">
+                <span class="field-label">To</span>
+                <input type="date" name="end_date" value="{{ end_date }}">
+            </label>
+            <label class="field">
+                <span class="field-label">Salesman</span>
+                <select name="salesman">
+                    <option value="">All salesmen</option>
+                    {% for name in salesmen %}
+                        <option value="{{ name }}" {% if salesman_filter == name %}selected{% endif %}>{{ name }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="field">
+                <span class="field-label">Status</span>
+                <select name="status">
+                    <option value="">All statuses</option>
+                    {% for status in statuses %}
+                        <option value="{{ status }}" {% if status_filter == status %}selected{% endif %}>{{ status|capitalize }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="field">
+                <span class="field-label">Per page</span>
+                <select name="limit">
+                    {% for option in [25, 50, 100, 200] %}
+                        <option value="{{ option }}" {% if limit_value == option %}selected{% endif %}>{{ option }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <div class="filter-actions">
+                {% if active_filters %}
+                    <a class="button secondary" href="{{ url_for('orders_list', view=view_filter) }}">Clear</a>
+                {% endif %}
+                <button class="button" type="submit">{{ icon('search') }}Search</button>
+            </div>
+        </div>
+    </form>
+</details>
 
 {% if orders %}
-    <section class="orders-table">
+    <section class="panel orders-table{% if can_manage %} can-manage{% endif %}" aria-label="Orders">
         <div class="orders-table-header">
-            <span class="cell checkbox"><input type="checkbox" aria-label="Select all"></span>
-            <span class="cell">Order ID</span>
+            {% if can_manage %}<span class="cell checkbox"><input type="checkbox" aria-label="Select all orders on this page"></span>{% endif %}
+            <span class="cell">Order</span>
             <span class="cell">Buyer</span>
-            <span class="cell">Submitted By</span>
-            <span class="cell">Submitted Date</span>
-            <span class="cell">Items</span>
-            <span class="cell">Amount</span>
-            <span class="cell">Order Status</span>
-            <span class="cell">Payment Status</span>
-            <span class="cell">Assigned</span>
-            <span class="cell">Actions</span>
+            <span class="cell">Salesman</span>
+            <span class="cell num">Amount</span>
+            <span class="cell">Status</span>
+            {% if can_manage %}<span class="cell">Assigned to</span>{% endif %}
+            <span class="cell"><span class="sr-only">Actions</span></span>
         </div>
         {% for order in orders %}
+            {% set code, display_name = split_customer_code(order.customer_name) %}
             <div class="orders-table-row">
-                <span class="cell checkbox"><input type="checkbox" value="{{ order.order_number }}" aria-label="Select {{ order.order_number }}"></span>
-                <span class="cell order-id">{{ order.order_number }}</span>
-                <span class="cell buyer" title="{{ order.customer_name }}">{{ order.customer_name }}</span>
-                <span class="cell">{{ order.submitted_by }}</span>
-                <span class="cell">{{ order.created_at|format_date }}</span>
-                <span class="cell">{{ order.total_qty }}</span>
-                <span class="cell">SAR {{ '%.2f'|format(order.total_amount) }}</span>
-                <span class="cell">
-                    <span class="status-pill {{ order.order_status }}">{{ order.order_status }}</span>
+                {% if can_manage %}
+                    <span class="cell checkbox"><input type="checkbox" value="{{ order.order_number }}" aria-label="Select {{ order.order_number }}"></span>
+                {% endif %}
+                <span class="cell order-id">
+                    <strong>{{ order.order_number }}</strong>
+                    <small>{{ order.created_at|format_dt }}</small>
+                    {% if order.export_status == 'export_failed' %}
+                        <span class="badge red export-flag" title="This order did not reach the Google Sheet">{{ icon('alert') }}Not in sheet</span>
+                    {% endif %}
                 </span>
-                <span class="cell">Not Paid</span>
-                <span class="cell assigned">
-                    <form method="post" action="{{ url_for('assign_order', order_number=order.order_number) }}" class="assign-form">
-                        {% include "_csrf_field.html" %}
-                        <input type="hidden" name="view" value="{{ view_filter }}">
-                        <select name="assigned_user_id">
-                            <option value="">Unassigned</option>
-                            {% for user in warehouse_users %}
-                                <option value="{{ user.id }}" {% if user.id == order.assigned_user_id %}selected{% endif %}>{{ user.name }}</option>
-                            {% endfor %}
-                        </select>
-                        <button class="button small secondary" type="submit">Assign</button>
-                    </form>
+                <span class="cell buyer" title="{{ order.customer_name }}">
+                    <span class="buyer-line">{{ display_name }}</span>
+                    {% if code %}<span class="code-tag">{{ code }}</span>{% endif %}
                 </span>
+                <span class="cell salesman">{{ icon('user') }}<span>{{ order.submitted_by }}</span></span>
+                <span class="cell amount num">
+                    <strong>SAR {{ order.total_amount|money }}</strong>
+                    <small>{{ order.total_qty }} unit{{ '' if order.total_qty == 1 else 's' }}</small>
+                </span>
+                <span class="cell status">
+                    {% if can_manage %}
+                        <form method="post" action="{{ url_for('update_order_status', order_number=order.order_number) }}" class="status-form inline-save">
+                            {% include "_csrf_field.html" %}
+                            <input type="hidden" name="view" value="{{ view_filter }}">
+                            <select name="order_status" class="status-select {{ order.order_status }}" aria-label="Status of {{ order.order_number }}">
+                                {% for status in statuses %}
+                                    <option value="{{ status }}" {% if status == order.order_status %}selected{% endif %}>{{ status|capitalize }}</option>
+                                {% endfor %}
+                            </select>
+                            <button class="icon-button small save-button" type="submit" aria-label="Save status" title="Save status">{{ icon('check') }}</button>
+                        </form>
+                    {% else %}
+                        <span class="status-pill {{ order.order_status }}">{{ order.order_status }}</span>
+                    {% endif %}
+                </span>
+                {% if can_manage %}
+                    <span class="cell assigned">
+                        <form method="post" action="{{ url_for('assign_order', order_number=order.order_number) }}" class="assign-form inline-save">
+                            {% include "_csrf_field.html" %}
+                            <input type="hidden" name="view" value="{{ view_filter }}">
+                            <select name="assigned_user_id" aria-label="Assign {{ order.order_number }}">
+                                <option value="">Unassigned</option>
+                                {% for user in warehouse_users %}
+                                    <option value="{{ user.id }}" {% if user.id == order.assigned_user_id %}selected{% endif %}>{{ user.name }}</option>
+                                {% endfor %}
+                            </select>
+                            <button class="icon-button small save-button" type="submit" aria-label="Save assignment" title="Save assignment">{{ icon('check') }}</button>
+                        </form>
+                    </span>
+                {% endif %}
                 <span class="cell actions">
-                    <button class="icon-button view-order" type="button" data-order-number="{{ order.order_number }}" aria-label="View">📄</button>
-                    <a class="icon-button" href="{{ url_for('download_order', order_number=order.order_number) }}" aria-label="Download">⤓</a>
-                    <form method="post" action="{{ url_for('update_order_status', order_number=order.order_number) }}" class="status-form">
-                        {% include "_csrf_field.html" %}
-                        <input type="hidden" name="view" value="{{ view_filter }}">
-                        <select name="order_status">
-                            {% for status in ["submitted", "accepted", "packed", "shipped", "delivered", "cancelled"] %}
-                                <option value="{{ status }}" {% if status == order.order_status %}selected{% endif %}>{{ status|capitalize }}</option>
-                            {% endfor %}
-                        </select>
-                        <button class="button small secondary" type="submit">Update</button>
-                    </form>
+                    <button class="icon-button small view-order" type="button" data-order-number="{{ order.order_number }}" aria-label="View {{ order.order_number }}" title="View items">{{ icon('eye') }}</button>
+                    <a class="icon-button small" href="{{ url_for('download_order', order_number=order.order_number) }}" aria-label="Download {{ order.order_number }}" title="Download CSV" data-no-progress>{{ icon('download') }}</a>
                 </span>
             </div>
         {% endfor %}
     </section>
+{% elif active_filters %}
+    {% call empty_state('No orders match these filters', 'Try a wider date range or clear the filters.', 'search') %}
+        <a class="button small secondary" href="{{ url_for('orders_list', view=view_filter) }}">Clear filters</a>
+    {% endcall %}
+{% elif view_filter == 'live' %}
+    {% call empty_state('No open orders', 'Every order has been delivered or cancelled.', 'check-circle') %}
+        <a class="button small secondary" href="{{ url_for('orders_list', view='history') }}">See order history</a>
+    {% endcall %}
 {% else %}
-    <div class="empty-state">No orders found in your account.</div>
+    {{ empty_state('No orders yet', 'Orders placed from the catalog will appear here.', 'receipt') }}
 {% endif %}
 
 {% if page_value > 1 or has_more %}
-    <div class="orders-pagination">
-        {% if page_value > 1 %}
-            <a class="button small secondary" href="{{ url_for('orders_list', view=view_filter, buyer=buyer_query, order_id=order_query, status=status_filter, salesman=salesman_filter, start_date=start_date, end_date=end_date, limit=limit_value, page=page_value-1) }}">Previous</a>
-        {% endif %}
-        <span class="orders-pagination-label">Page {{ page_value }}</span>
-        {% if has_more %}
-            <a class="button small secondary" href="{{ url_for('orders_list', view=view_filter, buyer=buyer_query, order_id=order_query, status=status_filter, salesman=salesman_filter, start_date=start_date, end_date=end_date, limit=limit_value, page=page_value+1) }}">Next</a>
-        {% endif %}
-    </div>
+    <nav class="pagination" aria-label="Pages">
+        <span class="pagination-label">Page {{ page_value }}</span>
+        <div class="pagination-buttons">
+            {% if page_value > 1 %}
+                <a class="button small secondary" href="{{ url_for('orders_list', view=view_filter, buyer=buyer_query, order_id=order_query, status=status_filter, salesman=salesman_filter, start_date=start_date, end_date=end_date, limit=limit_value, page=page_value-1) }}">{{ icon('chevron-left') }}<span>Previous</span></a>
+            {% endif %}
+            {% if has_more %}
+                <a class="button small secondary" href="{{ url_for('orders_list', view=view_filter, buyer=buyer_query, order_id=order_query, status=status_filter, salesman=salesman_filter, start_date=start_date, end_date=end_date, limit=limit_value, page=page_value+1) }}"><span>Next</span>{{ icon('chevron-right') }}</a>
+            {% endif %}
+        </div>
+    </nav>
 {% endif %}
 
-<dialog id="order-detail-modal" class="modal">
-    <div class="modal-surface">
-        <div class="modal-header">
-            <h3 id="order-detail-title">Order Details</h3>
-            <button type="button" class="icon-button" id="close-order-detail" aria-label="Close">×</button>
+{% if can_manage %}
+    <form class="bulk-bar" method="post" action="{{ url_for('orders_bulk_action') }}" id="bulk-form" hidden>
+        {% include "_csrf_field.html" %}
+        <input type="hidden" name="order_numbers" id="bulk-order-numbers">
+        <input type="hidden" name="bulk_action" id="bulk-action">
+        <input type="hidden" name="view" value="{{ view_filter }}">
+        <div class="bulk-bar-inner">
+            <span class="bulk-count"><strong id="bulk-selected-count">0</strong> selected</span>
+            <div class="bulk-controls">
+                <select name="bulk_status" id="bulk-status" aria-label="New status">
+                    {% for status in statuses %}
+                        <option value="{{ status }}">{{ status|capitalize }}</option>
+                    {% endfor %}
+                </select>
+                <button class="button small" type="submit" data-action="status">Set status</button>
+                <button class="button small ghost" type="submit" data-action="export_csv">{{ icon('download') }}CSV</button>
+                <button class="button small ghost" type="submit" data-action="export_pdf">{{ icon('download') }}PDF</button>
+            </div>
+            <button class="icon-button small bulk-clear" type="button" id="bulk-clear" aria-label="Clear selection">{{ icon('x') }}</button>
         </div>
-        <div id="order-detail-content" class="order-detail-content"></div>
-    </div>
-</dialog>
+    </form>
+{% endif %}
 
+{% include "_order_detail_modal.html" %}
 <script src="{{ static_url('js/orders.js') }}"></script>
 {% endblock %}

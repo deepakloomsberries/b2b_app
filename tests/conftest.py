@@ -6,6 +6,10 @@ import pytest
 
 def extract_csrf(html):
     match = re.search(r'name="csrf_token" value="([^"]+)"', html)
+    if not match:
+        # Pages without forms still expose the session token in the
+        # <meta name="csrf-token"> tag that the app's fetch() calls use.
+        match = re.search(r'<meta name="csrf-token" content="([^"]+)"', html)
     return match.group(1) if match else None
 
 

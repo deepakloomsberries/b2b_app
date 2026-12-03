@@ -1,45 +1,51 @@
 {% extends "base.html" %}
+{% from "_macros.html" import page_header, empty_state with context %}
 
-{% block body_class %}mobile-ui{% endblock %}
+{% block title %}Drafts · B2B Order App{% endblock %}
+{% block body_class %}drafts-page{% endblock %}
 
 {% block content %}
-<header class="app-header with-back">
-    <a class="back-button" href="{{ url_for('home') }}" aria-label="Back">←</a>
-    <h1>Draft Orders</h1>
-</header>
-<p class="cart-note">Resume or clear saved drafts.</p>
+{% set count = drafts|length %}
+{{ page_header('Drafts', subtitle=(count ~ ' saved cart' ~ ('' if count == 1 else 's') ~ ' — pick up where you left off.'), back=url_for('home')) }}
 
-<section class="buyer-list">
-    {% for draft in drafts %}
-        <article class="buyer-card">
-            <div class="buyer-avatar">{{ draft.customer_name[:1] }}</div>
-            <div class="buyer-content">
-                <div class="buyer-name">{{ draft.customer_name }}</div>
-                <div class="buyer-summary">
-                    <span>Updated: {{ draft.updated_at|format_dt }}</span>
-                    <span>{{ draft.total_qty }} item{{ "" if draft.total_qty == 1 else "s" }} · SAR {{ '%.2f'|format(draft.total_amount) }}</span>
+{% if drafts %}
+    <section class="draft-grid">
+        {% for draft in drafts %}
+            {% set code, display_name = split_customer_code(draft.customer_name) %}
+            <article class="draft-card">
+                <div class="draft-top">
+                    <span class="avatar">{{ draft.customer_name|initials }}</span>
+                    <div class="draft-heading">
+                        <h2 class="draft-name">{{ display_name }}</h2>
+                        <div class="draft-tags">
+                            {% if code %}<span class="code-tag">{{ code }}</span>{% endif %}
+                            <span class="draft-updated">{{ icon('clock') }}{{ draft.updated_at|format_dt }}</span>
+                        </div>
+                    </div>
                 </div>
-                <div class="buyer-actions">
-                    <a class="outline-button" href="{{ url_for('catalog', customer_id=draft.customer_id, draft_id=draft.id) }}">Resume</a>
-                    <form method="post" action="{{ url_for('delete_draft', draft_id=draft.id) }}" data-confirm="Clear this draft for {{ draft.customer_name }}?">
+                <dl class="draft-facts">
+                    <div>
+                        <dt>Units</dt>
+                        <dd>{{ draft.total_qty }}</dd>
+                    </div>
+                    <div>
+                        <dt>Value</dt>
+                        <dd>SAR {{ draft.total_amount|money }}</dd>
+                    </div>
+                </dl>
+                <div class="draft-actions">
+                    <a class="button" href="{{ url_for('catalog', customer_id=draft.customer_id, draft_id=draft.id) }}">{{ icon('cart') }}Resume order</a>
+                    <form method="post" action="{{ url_for('delete_draft', draft_id=draft.id) }}" data-confirm="Delete the saved cart for {{ draft.customer_name }}?">
                         {% include "_csrf_field.html" %}
-                        <button type="submit" class="outline-button">Clear</button>
+                        <button type="submit" class="icon-button solid danger" aria-label="Delete draft for {{ display_name }}" title="Delete draft">{{ icon('trash') }}</button>
                     </form>
                 </div>
-            </div>
-        </article>
-    {% else %}
-        <div class="empty-state">No drafts saved.</div>
-    {% endfor %}
-</section>
-
-<script>
-    document.querySelectorAll('[data-confirm]').forEach((form) => {
-        form.addEventListener('submit', (event) => {
-            if (!confirm(form.dataset.confirm)) {
-                event.preventDefault();
-            }
-        });
-    });
-</script>
+            </article>
+        {% endfor %}
+    </section>
+{% else %}
+    {% call empty_state('No saved drafts', 'Use “Save draft” in the catalog to keep a cart for later.', 'file-text') %}
+        <a class="button small" href="{{ url_for('customers_list') }}">{{ icon('plus') }}Start an order</a>
+    {% endcall %}
+{% endif %}
 {% endblock %}

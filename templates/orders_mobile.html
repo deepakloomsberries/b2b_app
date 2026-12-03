@@ -1,165 +1,157 @@
 {% extends "base.html" %}
+{% from "_macros.html" import page_header, empty_state with context %}
 
-{% block body_class %}mobile-orders-page mobile-ui{% endblock %}
+{% block title %}Orders · B2B Order App{% endblock %}
+{% block body_class %}orders-mobile-page{% endblock %}
 
 {% block content %}
-<header class="mobile-page-header">
-    <a class="back-button" href="{{ url_for('dashboard_mobile') }}" aria-label="Back">←</a>
-    <h1>Order List</h1>
-    <button class="icon-button" type="button" id="open-order-filter" aria-label="Filter">☰</button>
-</header>
+{% set statuses = ["submitted", "accepted", "packed", "shipped", "delivered", "cancelled"] %}
+{% set date_filters = [start_date, end_date]|select|list|length %}
+{% set count = orders|length %}
+{% call page_header('Orders', subtitle=(count ~ ' order' ~ ('' if count == 1 else 's') ~ (' · ' ~ status_filter|capitalize if status_filter else '')), back=url_for('home')) %}
+    <button class="icon-button" type="button" id="open-order-filter" aria-label="Filter by date" title="Filter by date">
+        {{ icon('calendar') }}
+        {% if date_filters %}<span class="count-badge">{{ date_filters }}</span>{% endif %}
+    </button>
+{% endcall %}
 
-<div class="mobile-toolbar">
-    <span class="toolbar-label">Sort by Order Date ({{ "Oldest first" if sort_dir == "asc" else "Newest first" }})</span>
-    <a class="icon-button"
-       href="{{ url_for('orders_mobile', status=status_filter, start_date=start_date, end_date=end_date, sort='desc' if sort_dir == 'asc' else 'asc') }}"
-       aria-label="Toggle sort direction">⇅</a>
+<div class="chip-row status-chips" aria-label="Filter by status">
+    <a class="chip{% if not status_filter %} active{% endif %}" href="{{ url_for('orders_mobile', start_date=start_date, end_date=end_date, sort=sort_dir) }}">All</a>
+    {% for status in statuses %}
+        <a class="chip{% if status_filter == status %} active{% endif %}" href="{{ url_for('orders_mobile', status=status, start_date=start_date, end_date=end_date, sort=sort_dir) }}">{{ status|capitalize }}</a>
+    {% endfor %}
 </div>
 
-<dialog id="order-filter-dialog" class="modal">
+<div class="list-toolbar">
+    <span class="list-toolbar-label">
+        {% if date_filters %}
+            {{ icon('calendar') }}{{ start_date|short_date or 'Any date' }} – {{ end_date|short_date or 'today' }}
+        {% else %}
+            {{ "Oldest first" if sort_dir == "asc" else "Newest first" }}
+        {% endif %}
+    </span>
+    <a class="button small ghost"
+       href="{{ url_for('orders_mobile', status=status_filter, start_date=start_date, end_date=end_date, sort='desc' if sort_dir == 'asc' else 'asc') }}"
+       aria-label="Show {{ 'newest' if sort_dir == 'asc' else 'oldest' }} first">{{ icon('sort') }}<span>{{ "Newest first" if sort_dir == "asc" else "Oldest first" }}</span></a>
+</div>
+
+<dialog id="order-filter-dialog" class="modal modal-sheet">
     <div class="modal-surface">
         <div class="modal-header">
-            <h3>Filter Orders</h3>
-            <button type="button" class="icon-button" id="close-order-filter" aria-label="Close">×</button>
+            <h3>Filter orders</h3>
+            <button type="button" class="icon-button" id="close-order-filter" aria-label="Close">{{ icon('x') }}</button>
         </div>
-        <form method="get" class="form-card">
-            <label>
-                Status
+        <form method="get" class="filter-sheet-form">
+            <label class="field">
+                <span class="field-label">Status</span>
                 <select name="status">
-                    <option value="" {% if not status_filter %}selected{% endif %}>All</option>
-                    {% for status in ["submitted", "accepted", "packed", "shipped", "delivered", "cancelled"] %}
+                    <option value="" {% if not status_filter %}selected{% endif %}>All statuses</option>
+                    {% for status in statuses %}
                         <option value="{{ status }}" {% if status_filter == status %}selected{% endif %}>{{ status|capitalize }}</option>
                     {% endfor %}
                 </select>
             </label>
-            <label>
-                From
-                <input type="date" name="start_date" value="{{ start_date }}">
-            </label>
-            <label>
-                To
-                <input type="date" name="end_date" value="{{ end_date }}">
-            </label>
+            <div class="form-grid cols-2">
+                <label class="field">
+                    <span class="field-label">From</span>
+                    <input type="date" name="start_date" value="{{ start_date }}">
+                </label>
+                <label class="field">
+                    <span class="field-label">To</span>
+                    <input type="date" name="end_date" value="{{ end_date }}">
+                </label>
+            </div>
             <input type="hidden" name="sort" value="{{ sort_dir }}">
-            <div class="action-row">
-                <button type="submit" class="button">Apply</button>
+            <div class="modal-footer">
                 <a class="button secondary" href="{{ url_for('orders_mobile') }}">Clear</a>
+                <button type="submit" class="button">Apply</button>
             </div>
         </form>
     </div>
 </dialog>
 
-<section class="order-cards">
-    {% if orders %}
+{% if orders %}
+    <section class="order-cards">
         {% for order in orders %}
+            {% set code, display_name = split_customer_code(order.customer_name) %}
             <article class="order-card">
-                <div class="order-date">
-                    <span class="order-year">{{ order.year }}</span>
+                <div class="order-date" aria-hidden="true">
                     <span class="order-day">{{ order.day }}</span>
                     <span class="order-month">{{ order.month }}</span>
+                    <span class="order-year">{{ order.year }}</span>
                 </div>
                 <div class="order-info">
                     <div class="order-row">
-                        <div>
-                            <div class="order-number">ORDER # {{ order.order_number }}</div>
-                            <div class="order-buyer">🏪 {{ order.customer_name }}</div>
-                        </div>
-                        <div class="order-meta">
-                            <span class="order-status {{ order.order_status }}">{{ order.order_status|capitalize }}</span>
-                            <span class="order-amount">SAR {{ '%.2f'|format(order.total_amount) }}</span>
-                        </div>
+                        <span class="order-number">{{ order.order_number }}</span>
+                        <span class="status-pill {{ order.order_status }}">{{ order.order_status }}</span>
                     </div>
-                    <div class="order-actions">
-                        {% if order.customer_phone %}
-                            <a href="tel:{{ order.customer_phone }}" aria-label="Call">📞</a>
-                        {% endif %}
-                        {% if order.customer_email %}
-                            <a href="mailto:{{ order.customer_email }}" aria-label="Email">✉️</a>
-                        {% endif %}
-                        <button type="button" class="view-order" data-order-number="{{ order.order_number }}" aria-label="View order">📄</button>
-                        <button type="button" class="share-order"
-                                data-order-number="{{ order.order_number }}"
-                                data-customer-name="{{ order.customer_name }}"
-                                data-total-amount="{{ '%.2f'|format(order.total_amount) }}"
-                                aria-label="Share">↗</button>
+                    <div class="order-buyer">{{ display_name }}</div>
+                    <div class="order-row order-row-bottom">
+                        <span class="order-sub">{% if code %}<span class="code-tag">{{ code }}</span>{% endif %}</span>
+                        <strong class="order-amount">SAR {{ order.total_amount|money }}</strong>
                     </div>
+                </div>
+                <div class="order-actions">
+                    <button type="button" class="button small secondary view-order" data-order-number="{{ order.order_number }}">{{ icon('eye') }}View</button>
+                    <button type="button" class="icon-button small share-order"
+                            data-order-number="{{ order.order_number }}"
+                            data-customer-name="{{ order.customer_name }}"
+                            data-total-amount="{{ order.total_amount|money }}"
+                            aria-label="Share {{ order.order_number }}" title="Share">{{ icon('share') }}</button>
+                    {% if order.customer_phone %}
+                        <a class="icon-button small" href="tel:{{ order.customer_phone }}" aria-label="Call {{ display_name }}" title="Call">{{ icon('phone') }}</a>
+                    {% endif %}
+                    {% if order.customer_email %}
+                        <a class="icon-button small" href="mailto:{{ order.customer_email }}" aria-label="Email {{ display_name }}" title="Email">{{ icon('mail') }}</a>
+                    {% endif %}
                 </div>
             </article>
         {% endfor %}
-    {% else %}
-        <div class="empty-state">No orders found.</div>
-    {% endif %}
-</section>
+    </section>
+{% elif status_filter or date_filters %}
+    {% call empty_state('No orders match', 'Try another status or date range.', 'search') %}
+        <a class="button small secondary" href="{{ url_for('orders_mobile') }}">Show all orders</a>
+    {% endcall %}
+{% else %}
+    {% call empty_state('No orders yet', 'Orders you place will show up here.', 'receipt') %}
+        <a class="button small" href="{{ url_for('customers_list') }}">{{ icon('plus') }}New order</a>
+    {% endcall %}
+{% endif %}
 
-<dialog id="order-detail-modal" class="modal">
-    <div class="modal-surface">
-        <div class="modal-header">
-            <h3 id="order-detail-title">Order Details</h3>
-            <button type="button" class="icon-button" id="close-order-detail" aria-label="Close">×</button>
-        </div>
-        <div id="order-detail-content" class="order-detail-content"></div>
-    </div>
-</dialog>
-
-<nav class="mobile-bottom-nav">
-    <a href="{{ url_for('dashboard_mobile') }}">Dashboard</a>
-    <a class="active" href="{{ url_for('orders_mobile') }}">Orders</a>
-    <a href="{{ url_for('customers_list') }}">Buyers</a>
-    <a href="{{ url_for('home') }}">Home</a>
-</nav>
+{% include "_order_detail_modal.html" %}
 
 <script>
-    const filterDialog = document.getElementById('order-filter-dialog');
-    const openFilter = document.getElementById('open-order-filter');
-    const closeFilter = document.getElementById('close-order-filter');
-    const openDialogEl = (dialog) => {
-        if (!dialog) return;
-        if (typeof dialog.showModal === 'function') {
-            dialog.showModal();
-        } else {
-            dialog.classList.add('is-open');
-            dialog.setAttribute('open', '');
-        }
-    };
-    const closeDialogEl = (dialog) => {
-        if (!dialog) return;
-        if (typeof dialog.close === 'function') {
-            dialog.close();
-        } else {
-            dialog.classList.remove('is-open');
-            dialog.removeAttribute('open');
-        }
-    };
-    openFilter?.addEventListener('click', () => openDialogEl(filterDialog));
-    closeFilter?.addEventListener('click', () => closeDialogEl(filterDialog));
-    filterDialog?.addEventListener('click', (event) => {
-        if (event.target === filterDialog) {
-            closeDialogEl(filterDialog);
-        }
-    });
-
-    document.querySelectorAll('.share-order').forEach((button) => {
-        button.addEventListener('click', async () => {
-            const orderNumber = button.dataset.orderNumber;
-            const text = `Order ${orderNumber} - ${button.dataset.customerName} - SAR ${button.dataset.totalAmount}`;
-            if (navigator.share) {
-                try {
-                    await navigator.share({ title: `Order ${orderNumber}`, text });
-                } catch (error) {
-                    // User cancelled or share failed silently; nothing to do.
-                }
-            } else if (navigator.clipboard) {
-                try {
-                    await navigator.clipboard.writeText(text);
-                    alert('Order details copied to clipboard.');
-                } catch (error) {
-                    alert(text);
-                }
-            } else {
-                alert(text);
+    (function () {
+        const filterDialog = document.getElementById('order-filter-dialog');
+        document.getElementById('open-order-filter')?.addEventListener('click', () => filterDialog?.showModal());
+        document.getElementById('close-order-filter')?.addEventListener('click', () => filterDialog?.close());
+        filterDialog?.addEventListener('click', (event) => {
+            if (event.target === filterDialog) {
+                filterDialog.close();
             }
         });
-    });
+
+        const toast = (message, category) => (window.appToast ? window.appToast(message, category) : window.alert(message));
+        document.querySelectorAll('.share-order').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const orderNumber = button.dataset.orderNumber;
+                const text = `Order ${orderNumber} - ${button.dataset.customerName} - SAR ${button.dataset.totalAmount}`;
+                if (navigator.share) {
+                    try {
+                        await navigator.share({ title: `Order ${orderNumber}`, text });
+                    } catch (error) {
+                        /* cancelled */
+                    }
+                    return;
+                }
+                try {
+                    await navigator.clipboard.writeText(text);
+                    toast('Order details copied.', 'success');
+                } catch (error) {
+                    toast(text, 'info');
+                }
+            });
+        });
+    })();
 </script>
-<script src="{{ static_url('js/orders_mobile.js') }}"></script>
 {% endblock %}
