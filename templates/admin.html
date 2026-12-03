@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import page_header with context %}
+{% from "_macros.html" import page_header, empty_state with context %}
 
 {% block title %}Admin · {{ brand_name }} Sales{% endblock %}
 {% block body_class %}admin-page{% endblock %}
@@ -771,56 +771,240 @@
 <section class="admin-tab-panel" id="admin-panel-insights" data-tab="insights" aria-label="Insights">
     <div class="admin-panel-head">
         <h2>Insights</h2>
-        <p>This month's sales by rep, and buyers who may need a visit.</p>
+        <p>What sold, who bought it and who sold it. Cancelled orders are left out.</p>
     </div>
-    <div class="admin-grid">
-        <div class="panel">
-            <div class="panel-header">
-                <div><h3>Sales rep performance</h3><p>Orders and revenue this month.</p></div>
-                <span class="badge gray">Conversion {{ conversion_rate }}%</span>
+
+    <div class="insight-filters">
+        <nav class="segmented" aria-label="Period">
+            {% for key, label in insights.periods %}
+                <a href="{{ url_for('admin', period=key) }}#insights" class="{{ 'active' if key == insights.period else '' }}"
+                   {% if key == insights.period %}aria-current="true"{% endif %}>{{ label }}</a>
+            {% endfor %}
+        </nav>
+        <p class="insight-range">{{ icon('calendar') }}<span>{{ insights.range_label }} · compared with {{ insights.versus }}</span></p>
+    </div>
+
+    <div class="insight-kpis">
+        {% for kpi in insights.kpis %}
+            <div class="insight-kpi">
+                <span class="stat-label">{{ kpi.label }}</span>
+                <span class="insight-value">
+                    {%- if kpi.kind == 'money' %}<small>{{ currency }}</small> {{ kpi.value|money }}{% else %}{{ kpi.value }}{% endif -%}
+                </span>
+                <span class="insight-compare">
+                    {% if kpi.change is not none %}
+                        <span class="insight-delta {{ 'is-up' if kpi.change > 0 else ('is-down' if kpi.change < 0 else '') }}">
+                            <span aria-hidden="true">{{ '↑' if kpi.change > 0 else ('↓' if kpi.change < 0 else '→') }}</span>
+                            <span class="sr-only">{{ 'Up' if kpi.change > 0 else ('Down' if kpi.change < 0 else 'No change') }}</span>
+                            {{- ' ' }}{{ '{:,.1f}'.format(kpi.change|abs) }}%
+                        </span>
+                        <span>from {% if kpi.kind == 'money' %}{{ currency }} {{ kpi.before|money }}{% else %}{{ kpi.before }}{% endif %}</span>
+                    {% elif kpi.value %}
+                        <span>Nothing in the earlier period</span>
+                    {% else %}
+                        <span>No orders yet</span>
+                    {% endif %}
+                </span>
+                {% if kpi.note %}<span class="admin-stat-meta">{{ kpi.note }}</span>{% endif %}
             </div>
-            <div class="panel-body">
-                <div class="table-scroll">
-                    <table class="table table-compact">
-                        <thead>
-                            <tr>
-                                <th>Rep</th>
-                                <th class="num">Orders</th>
-                                <th class="num">Revenue ({{ currency }})</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for rep in sales_performance %}
-                                <tr>
-                                    <td>{{ rep.rep_name }}</td>
-                                    <td class="num">{{ rep.orders_count }}</td>
-                                    <td class="num">{{ rep.revenue|money }}</td>
-                                </tr>
-                            {% else %}
-                                <tr><td colspan="3">No orders recorded this month.</td></tr>
+        {% endfor %}
+    </div>
+
+    <div class="panel insight-panel">
+        <div class="panel-header">
+            <div><h3>Sales by {{ insights.unit }}</h3><p>Order value in {{ currency }} for {{ insights.period_label|lower }}.</p></div>
+        </div>
+        <div class="panel-body">
+            {% if insights.has_sales %}
+                <figure class="chart{{ ' is-dense' if insights.buckets|length > 14 else '' }}">
+                    <div class="chart-plot" id="sales-chart" tabindex="0" role="group"
+                         aria-label="Bar chart of sales by {{ insights.unit }}. Use the left and right arrow keys to read each {{ insights.unit }}, or open the table below.">
+                        <div class="chart-grid" aria-hidden="true">
+                            {% for tick in insights.axis %}
+                                <div class="chart-gridline {{ 'is-base' if loop.first else '' }}" style="bottom: {{ tick.position }}%"><span>{{ tick.label }}</span></div>
                             {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
+                        </div>
+                        <div class="chart-cols">
+                            {% for bucket in insights.buckets %}
+                                <div class="chart-col{{ ' is-first' if loop.first else '' }}{{ ' is-last' if loop.last else '' }}"
+                                     data-tip-value="{{ currency }} {{ bucket.revenue|money }}"
+                                     data-tip-title="{{ bucket.title }}"
+                                     data-tip-meta="{{ bucket.orders }} order{{ '' if bucket.orders == 1 else 's' }} · {{ bucket.units }} unit{{ '' if bucket.units == 1 else 's' }}">
+                                    {% if loop.index0 == insights.peak_index %}
+                                        <span class="chart-peak" style="bottom: calc({{ bucket.height }}% + 5px)">{{ '{:,.0f}'.format(bucket.revenue) }}</span>
+                                    {% endif %}
+                                    <span class="chart-bar{{ ' has-value' if bucket.revenue > 0 else '' }}" style="height: {{ bucket.height }}%"></span>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    <div class="chart-axis" aria-hidden="true">
+                        {% for bucket in insights.buckets %}
+                            <span>{% if bucket.show_label %}<b class="{{ 'is-minor' if bucket.minor_label else '' }}">{{ bucket.label }}</b>{% endif %}</span>
+                        {% endfor %}
+                    </div>
+                    <details class="chart-table">
+                        <summary>{{ icon('list') }}<span>Show these numbers as a table</span></summary>
+                        <div class="table-scroll">
+                            <table class="table table-compact">
+                                <thead>
+                                    <tr>
+                                        <th>{{ insights.unit|capitalize }}</th>
+                                        <th class="num">Orders</th>
+                                        <th class="num">Units</th>
+                                        <th class="num">Sales ({{ currency }})</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for bucket in insights.buckets %}
+                                        <tr>
+                                            <td>{{ bucket.title }}</td>
+                                            <td class="num">{{ bucket.orders }}</td>
+                                            <td class="num">{{ bucket.units }}</td>
+                                            <td class="num">{{ bucket.revenue|money }}</td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </details>
+                </figure>
+            {% else %}
+                {{ empty_state('No orders in this period', 'Pick a longer period above, or check back after the next order.', 'chart') }}
+            {% endif %}
+        </div>
+    </div>
+
+    {% if insights.has_sales %}
+    <div class="admin-grid">
+        <div class="panel insight-panel">
+            <div class="panel-header"><div><h3>Top products</h3><p>By order value in this period.</p></div></div>
+            <div class="panel-body">
+                {% set best = insights.top_products[0].revenue if insights.top_products else 0 %}
+                <ol class="rank-list">
+                    {% for item in insights.top_products %}
+                        {% set parts = product_parts(item.title, item.sku) %}
+                        <li class="rank-row">
+                            <div class="rank-head">
+                                <span class="rank-name">{{ parts.name or item.sku }}{% if parts.name %} <small>{{ item.sku }}</small>{% endif %}</span>
+                                <span class="rank-value">{{ currency }} {{ item.revenue|money }}</span>
+                            </div>
+                            <div class="rank-track"><span class="rank-bar" style="width: {{ (item.revenue / best * 100)|round(1) if best else 0 }}%"></span></div>
+                            <div class="rank-meta">{% if parts.details %}{{ parts.details }} · {% endif %}{{ item.units }} unit{{ '' if item.units == 1 else 's' }} in {{ item.orders }} order{{ '' if item.orders == 1 else 's' }} · {{ item.share }}% of sales</div>
+                        </li>
+                    {% endfor %}
+                </ol>
             </div>
         </div>
-        <div class="panel">
-            <div class="panel-header"><div><h3>Buyer health</h3><p>Lower scores have not ordered for a while.</p></div></div>
+
+        <div class="panel insight-panel">
+            <div class="panel-header"><div><h3>Top buyers</h3><p>Who ordered the most in this period.</p></div></div>
             <div class="panel-body">
-                <ul class="health-list">
-                    {% for customer in customer_health %}
-                        <li class="health-item">
-                            <div>
-                                <div class="title">{{ customer.name }}</div>
-                                <div class="meta">Last order {{ customer.last_order_date|format_dt or "never" }} · {{ currency }} {{ customer.outstanding_balance|money }} due</div>
+                {% set best = insights.top_buyers[0].revenue if insights.top_buyers else 0 %}
+                <ol class="rank-list">
+                    {% for buyer in insights.top_buyers %}
+                        <li class="rank-row">
+                            <div class="rank-head">
+                                {% if buyer.id %}
+                                    <a class="rank-name" href="{{ url_for('customer_detail', customer_id=buyer.id) }}">{{ buyer.name }}</a>
+                                {% else %}
+                                    <span class="rank-name">{{ buyer.name }}</span>
+                                {% endif %}
+                                <span class="rank-value">{{ currency }} {{ buyer.revenue|money }}</span>
                             </div>
-                            <span class="health-score {{ 'low' if customer.score < 40 else ('mid' if customer.score < 70 else 'high') }}">{{ customer.score }}</span>
+                            <div class="rank-track"><span class="rank-bar" style="width: {{ (buyer.revenue / best * 100)|round(1) if best else 0 }}%"></span></div>
+                            <div class="rank-meta">{% if buyer.city %}{{ buyer.city }} · {% endif %}{{ buyer.orders }} order{{ '' if buyer.orders == 1 else 's' }} · {{ buyer.share }}% of sales</div>
                         </li>
-                    {% else %}
-                        <li class="health-item">No buyer data yet.</li>
+                    {% endfor %}
+                </ol>
+            </div>
+        </div>
+    </div>
+
+    <div class="admin-grid">
+        <div class="panel insight-panel">
+            <div class="panel-header"><div><h3>Sales by category</h3><p>Which part of the catalogue is selling.</p></div></div>
+            <div class="panel-body">
+                {% set best = insights.categories[0].revenue if insights.categories else 0 %}
+                <ol class="rank-list">
+                    {% for category in insights.categories %}
+                        <li class="rank-row">
+                            <div class="rank-head">
+                                <span class="rank-name">{{ category.name }}</span>
+                                <span class="rank-value">{{ currency }} {{ category.revenue|money }}</span>
+                            </div>
+                            <div class="rank-track"><span class="rank-bar" style="width: {{ (category.revenue / best * 100)|round(1) if best else 0 }}%"></span></div>
+                            <div class="rank-meta">{{ category.units }} unit{{ '' if category.units == 1 else 's' }} · {{ category.share }}% of sales</div>
+                        </li>
+                    {% endfor %}
+                </ol>
+            </div>
+        </div>
+
+        <div class="panel insight-panel">
+            <div class="panel-header"><div><h3>Salesmen</h3><p>Orders each person placed in this period.</p></div></div>
+            <div class="panel-body">
+                {% set best = insights.salesmen[0].revenue if insights.salesmen else 0 %}
+                <ol class="rank-list">
+                    {% for rep in insights.salesmen %}
+                        <li class="rank-row{{ '' if rep.orders else ' is-idle' }}">
+                            <div class="rank-head">
+                                <span class="rank-name">{{ rep.name }}</span>
+                                <span class="rank-value">{{ currency }} {{ rep.revenue|money }}</span>
+                            </div>
+                            <div class="rank-track">{% if rep.orders %}<span class="rank-bar" style="width: {{ (rep.revenue / best * 100)|round(1) if best else 0 }}%"></span>{% endif %}</div>
+                            <div class="rank-meta">
+                                {%- if rep.orders -%}
+                                    {{ rep.orders }} order{{ '' if rep.orders == 1 else 's' }} · {{ rep.buyers }} buyer{{ '' if rep.buyers == 1 else 's' }} · average {{ currency }} {{ rep.average|money }} · {{ rep.share }}% of sales
+                                {%- else -%}
+                                    No orders in this period
+                                {%- endif -%}
+                            </div>
+                        </li>
+                    {% endfor %}
+                </ol>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="admin-panel-head insight-subhead">
+        <h2>Follow up</h2>
+        <p>Based on every order so far, not on the period above.</p>
+    </div>
+    <div class="panel insight-panel">
+        <div class="panel-header">
+            <div>
+                <h3>Buyers who have gone quiet</h3>
+                <p>{% if insights.quiet_total %}{{ insights.quiet_total }} buyer{{ '' if insights.quiet_total == 1 else 's' }} with no order in the last {{ insights.quiet_after_days }} days, biggest first.{% else %}Every buyer who has ordered before has ordered in the last {{ insights.quiet_after_days }} days.{% endif %}</p>
+            </div>
+            <a class="button small secondary" href="{{ url_for('customers_list') }}">{{ icon('store') }}<span>All buyers</span></a>
+        </div>
+        <div class="panel-body">
+            {% if insights.quiet_buyers %}
+                <ul class="quiet-list">
+                    {% for buyer in insights.quiet_buyers %}
+                        <li>
+                            <a class="quiet-row" href="{{ url_for('customer_detail', customer_id=buyer.id) }}">
+                                <span class="quiet-main">
+                                    <strong>{{ buyer.name }}</strong>
+                                    <small>{% if buyer.city %}{{ buyer.city }} · {% endif %}Last order {{ buyer.last_at|short_date }}</small>
+                                </span>
+                                <span class="quiet-side">
+                                    <strong>{{ buyer.days }} days ago</strong>
+                                    <small>{{ currency }} {{ buyer.revenue|money }} in {{ buyer.orders }} order{{ '' if buyer.orders == 1 else 's' }}</small>
+                                </span>
+                                {{ icon('chevron-right', 'quiet-chevron') }}
+                            </a>
+                        </li>
                     {% endfor %}
                 </ul>
-            </div>
+            {% endif %}
+            {% if insights.never_ordered %}
+                <p class="panel-note">{{ insights.never_ordered }} buyer{{ '' if insights.never_ordered == 1 else 's' }} in the app {{ 'has' if insights.never_ordered == 1 else 'have' }} never ordered.</p>
+            {% elif not insights.quiet_buyers %}
+                <p class="panel-note">Nothing to chase right now.</p>
+            {% endif %}
         </div>
     </div>
 </section>
@@ -1173,12 +1357,16 @@
         <form method="post" class="panel settings-card" id="set-orders">
             {{ csrf() }}{{ back_to('settings/orders') }}
             <input type="hidden" name="action" value="save_settings">
-            <input type="hidden" name="settings_keys" value="reservation_mode,allow_oversell,credit_limit,order_number_prefix">
+            <input type="hidden" name="settings_keys" value="reservation_mode,allow_oversell,credit_limit,order_number_prefix,salesman_scope">
             <div class="panel-header"><div><h3>Orders &amp; stock</h3><p>How orders use stock and how they are numbered.</p></div></div>
             <div class="panel-body settings-rows">
                 <div class="setting-group">
                     {{ switch_row('reservation_mode', settings.reservation_mode, 'Hold stock for open orders', 'Available stock = stock minus quantities in orders that are not delivered or cancelled yet.') }}
                     {{ switch_row('allow_oversell', settings.allow_oversell, 'Allow orders beyond available stock', 'When off, salesmen cannot order more than is available.') }}
+                </div>
+                <div class="setting-row">
+                    <div class="setting-text"><strong>Salesmen can see</strong><small>“Only their own” hides other salesmen's orders, order details and sales numbers. Warehouse and admin users always see everything. Buyers stay shared.</small></div>
+                    {{ choice_group('salesman_scope', [('all', 'All orders'), ('own', 'Only their own')], settings.salesman_scope, 'Salesmen can see') }}
                 </div>
                 <label class="setting-row">
                     <span class="setting-text"><strong>Credit limit warning</strong><small>Warn when a buyer's outstanding balance is above this amount. 0 turns it off.</small></span>

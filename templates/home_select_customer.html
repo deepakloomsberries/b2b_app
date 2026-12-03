@@ -48,11 +48,11 @@
         <span class="stat-value">{{ total_buyers }}</span>
     </div>
     <div class="home-stat">
-        <span class="stat-label">Orders this month</span>
+        <span class="stat-label">{{ 'My orders this month' if own_numbers else 'Orders this month' }}</span>
         <span class="stat-value">{{ orders_this_month }}</span>
     </div>
     <div class="home-stat home-stat-wide">
-        <span class="stat-label">Revenue this month</span>
+        <span class="stat-label">{{ 'My sales this month' if own_numbers else 'Revenue this month' }}</span>
         <span class="stat-value"><small>{{ settings.currency_symbol }}</small> {{ revenue_this_month|money }}</span>
     </div>
 </section>
@@ -128,7 +128,7 @@
                             <span class="activity-icon">{{ icon('receipt' if item.action == 'Order placed' else 'user-plus') }}</span>
                             <a class="activity-main" href="{{ item.link }}">
                                 <strong>{{ item.reference }}</strong>
-                                <small>{{ item.action }} · {{ item.timestamp|format_dt }}</small>
+                                <small>{{ item.action }}{% if item.detail %} · {{ split_customer_code(item.detail)[1] }}{% endif %} · {{ item.timestamp|format_dt }}</small>
                             </a>
                         </li>
                     {% endfor %}

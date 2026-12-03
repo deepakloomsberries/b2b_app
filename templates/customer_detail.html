@@ -56,11 +56,11 @@
         <span class="stat-value {{ 'text-danger' if balance > 0 else '' }}"><small>{{ currency }}</small> {{ balance|money }}</span>
     </div>
     <div class="stat-strip-item">
-        <span class="stat-label">Orders</span>
+        <span class="stat-label">{{ 'My orders' if own_numbers else 'Orders' }}</span>
         <span class="stat-value">{{ order_count }}</span>
     </div>
     <div class="stat-strip-item">
-        <span class="stat-label">Total ordered</span>
+        <span class="stat-label">{{ 'My sales here' if own_numbers else 'Total ordered' }}</span>
         <span class="stat-value"><small>{{ currency }}</small> {{ lifetime_revenue|money }}</span>
     </div>
     <div class="stat-strip-item">

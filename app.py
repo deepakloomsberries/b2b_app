@@ -5,13 +5,14 @@ import mimetypes
 import secrets
 import sqlite3
 import json
+import math
 import os
 import random
 import re
 import time
 import urllib.request
 from urllib.parse import quote, urlparse
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from dotenv import load_dotenv
 from markupsafe import Markup, escape
@@ -241,6 +242,28 @@ def require_admin():
         flash("Admin access required.", "error")
         return redirect(url_for("home"))
     return None
+
+
+def order_scope(alias="o"):
+    """Limit order queries to the signed-in salesman when the admin has chosen
+    "Salesmen see only their own orders". Returns (sql, params); the sql is ""
+    (no limit) for warehouse and admin users or when the setting is off."""
+    user = session.get("user") or {}
+    if (
+        load_settings()["salesman_scope"] == "own"
+        and normalize_user_role(user.get("role")) == "user"
+    ):
+        return f"COALESCE({alias}.submitted_by, '') = ?", [user.get("name", "")]
+    return "", []
+
+
+def scoped_to_self():
+    return bool(order_scope()[0])
+
+
+def can_see_order(submitted_by):
+    sql, params = order_scope()
+    return not sql or (submitted_by or "") == params[0]
 
 
 def get_orders_view_param():
@@ -948,6 +971,11 @@ def home():
         total_buyers = conn.execute("SELECT COUNT(*) FROM customers").fetchone()[0]
         draft_orders = conn.execute("SELECT COUNT(*) FROM drafts").fetchone()[0]
         month_sql, month_params = created_this_month("o.created_at")
+        month_sql = f"{month_sql} AND {_NOT_CANCELLED}"
+        scope_sql, scope_params = order_scope("o")
+        if scope_sql:
+            month_sql = f"{month_sql} AND {scope_sql}"
+            month_params = [*month_params, *scope_params]
         orders_this_month = conn.execute(
             f"SELECT COUNT(*) FROM orders o WHERE {month_sql}",
             month_params,
@@ -962,9 +990,11 @@ def home():
 
         recent_activity = []
         orders = conn.execute(
-            "SELECT o.id, o.order_number, o.created_at, c.name AS customer_name "
+            "SELECT o.id, o.order_number, o.created_at, o.customer_id, c.name AS customer_name "
             "FROM orders o JOIN customers c ON o.customer_id = c.id "
-            "ORDER BY o.created_at DESC LIMIT 5"
+            f"{('WHERE ' + scope_sql) if scope_sql else ''} "
+            "ORDER BY o.created_at DESC LIMIT 5",
+            scope_params,
         ).fetchall()
         customers_recent = conn.execute(
             "SELECT id, name, created_at FROM customers ORDER BY created_at DESC LIMIT 5"
@@ -975,7 +1005,8 @@ def home():
                     "timestamp": row["created_at"],
                     "action": "Order placed",
                     "reference": row["order_number"],
-                    "link": url_for("orders_list"),
+                    "detail": row["customer_name"],
+                    "link": url_for("customer_detail", customer_id=row["customer_id"]),
                 }
             )
         for row in customers_recent:
@@ -984,7 +1015,8 @@ def home():
                     "timestamp": row["created_at"],
                     "action": "Buyer created",
                     "reference": row["name"],
-                    "link": url_for("customers_list"),
+                    "detail": "",
+                    "link": url_for("customer_detail", customer_id=row["id"]),
                 }
             )
         recent_activity.sort(
@@ -1010,6 +1042,7 @@ def home():
 
     return render_template(
         "home_select_customer.html",
+        own_numbers=scoped_to_self(),
         total_buyers=total_buyers,
         draft_orders=draft_orders,
         orders_this_month=orders_this_month,
@@ -1053,6 +1086,50 @@ def login():
             register_failed_login(conn, identifier)
         flash("Invalid credentials.", "error")
     return render_template("login.html")
+
+
+@app.route("/account", methods=["GET", "POST"])
+def account():
+    """The signed-in person's own page: details and change password."""
+    user_id = session["user"]["id"]
+    with get_db() as conn:
+        record = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if request.method == "POST":
+            current = request.form.get("current_password", "")
+            new_password = request.form.get("new_password", "").strip()
+            confirm = request.form.get("confirm_password", "").strip()
+            if not verify_password(conn, record, current.strip()):
+                flash("Your current password is not right.", "error")
+            elif len(new_password) < MIN_PASSWORD_LENGTH:
+                flash(f"The new password must be at least {MIN_PASSWORD_LENGTH} characters.", "error")
+            elif new_password != confirm:
+                flash("The two new passwords do not match.", "error")
+            elif new_password == current.strip():
+                flash("Choose a password different from the current one.", "error")
+            else:
+                new_hash = generate_password_hash(new_password)
+                conn.execute("UPDATE users SET password = ? WHERE id = ?", (new_hash, user_id))
+                log_audit(conn, "password_changed", "users", {"user_id": user_id})
+                conn.commit()
+                # Stay signed in here; every other device has to sign in again.
+                session["user"]["pw"] = password_stamp(new_hash)
+                session.modified = True
+                flash("Password changed. Other devices have been signed out.", "success")
+            return redirect(url_for("account"))
+        month_sql, month_params = created_this_month("o.created_at")
+        mine = conn.execute(
+            "SELECT COUNT(DISTINCT o.id) AS orders, COALESCE(SUM(oi.qty * oi.price_snapshot), 0) AS revenue "
+            "FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id "
+            f"WHERE o.submitted_by = ? AND {month_sql} AND {_NOT_CANCELLED}",
+            (record["name"], *month_params),
+        ).fetchone()
+    return render_template(
+        "account.html",
+        account=record,
+        my_orders=mine["orders"] or 0,
+        my_revenue=mine["revenue"] or 0,
+        min_password_length=MIN_PASSWORD_LENGTH,
+    )
 
 
 @app.route("/logout")
@@ -1264,6 +1341,8 @@ def customer_detail(customer_id):
         if not customer:
             flash("Buyer not found.", "error")
             return redirect(url_for("customers_list"))
+        scope_sql, scope_params = order_scope("o")
+        scope_and = f"AND {scope_sql}" if scope_sql else ""
         orders = conn.execute(
             "SELECT o.order_number, o.created_at, "
             "COALESCE(o.order_status, 'submitted') AS order_status, "
@@ -1271,15 +1350,15 @@ def customer_detail(customer_id):
             "COALESCE(SUM(oi.price_snapshot * oi.qty), 0) AS total_amount, "
             "COALESCE(SUM(oi.qty), 0) AS total_qty "
             "FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id "
-            "WHERE o.customer_id = ? GROUP BY o.id ORDER BY o.created_at DESC LIMIT 30",
-            (customer_id,),
+            f"WHERE o.customer_id = ? {scope_and} GROUP BY o.id ORDER BY o.created_at DESC LIMIT 30",
+            (customer_id, *scope_params),
         ).fetchall()
         totals = conn.execute(
             "SELECT COUNT(DISTINCT o.id) AS orders, "
             "COALESCE(SUM(oi.price_snapshot * oi.qty), 0) AS revenue "
             "FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id "
-            f"WHERE o.customer_id = ? AND {_NOT_CANCELLED}",
-            (customer_id,),
+            f"WHERE o.customer_id = ? AND {_NOT_CANCELLED} {scope_and}",
+            (customer_id, *scope_params),
         ).fetchone()
         top_items = conn.execute(
             "SELECT oi.sku, MAX(oi.title_snapshot) AS title, SUM(oi.qty) AS qty, "
@@ -1287,9 +1366,9 @@ def customer_detail(customer_id):
             f"{_PRODUCT_IMAGE} AS image_url, p.is_active AS is_active "
             "FROM order_items oi JOIN orders o ON o.id = oi.order_id "
             "LEFT JOIN products p ON p.sku = oi.sku "
-            f"WHERE o.customer_id = ? AND {_NOT_CANCELLED} "
+            f"WHERE o.customer_id = ? AND {_NOT_CANCELLED} {scope_and} "
             "GROUP BY oi.sku ORDER BY times DESC, qty DESC LIMIT 8",
-            (customer_id,),
+            (customer_id, *scope_params),
         ).fetchall()
         draft = conn.execute(
             "SELECT id, items_json, updated_at FROM drafts WHERE customer_id = ? "
@@ -1311,6 +1390,7 @@ def customer_detail(customer_id):
         "customer_detail.html",
         customer=customer,
         credit_warning=get_credit_warning(customer),
+        own_numbers=bool(scope_sql),
         orders=orders,
         order_count=totals["orders"] or 0,
         lifetime_revenue=totals["revenue"] or 0,
@@ -1770,12 +1850,12 @@ def order_placed(order_number):
     """Confirmation shown right after placing an order."""
     with get_db() as conn:
         order = conn.execute(
-            "SELECT o.id, o.order_number, o.customer_id, o.export_status, "
+            "SELECT o.id, o.order_number, o.customer_id, o.export_status, o.submitted_by, "
             "COALESCE(c.name, '') AS customer_name "
             "FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE o.order_number = ?",
             (order_number,),
         ).fetchone()
-        if not order:
+        if not order or not can_see_order(order["submitted_by"]):
             flash("Order not found.", "error")
             return redirect(url_for("orders_list"))
         items = conn.execute(
@@ -1808,9 +1888,9 @@ def order_pdf(order_number):
     """One order as a PDF, to send to the buyer."""
     with get_db() as conn:
         exists = conn.execute(
-            "SELECT 1 FROM orders WHERE order_number = ?", (order_number,)
+            "SELECT submitted_by FROM orders WHERE order_number = ?", (order_number,)
         ).fetchone()
-    if not exists:
+    if not exists or not can_see_order(exists["submitted_by"]):
         flash("Order not found.", "error")
         return redirect(url_for("orders_list"))
     response = export_orders([order_number], as_pdf=True)
@@ -1999,6 +2079,10 @@ def orders_list():
 
     filters = []
     params = []
+    scope_sql, scope_params = order_scope("o")
+    if scope_sql:
+        filters.append(scope_sql)
+        params.extend(scope_params)
     if view_filter == "live":
         filters.append("o.order_status NOT IN ('delivered', 'cancelled')")
     if buyer_query:
@@ -2042,7 +2126,7 @@ def orders_list():
         warehouse_users = conn.execute(
             "SELECT id, name FROM users WHERE role IN ('warehouse', 'admin') ORDER BY name"
         ).fetchall()
-        salesmen = conn.execute(
+        salesmen = [] if scope_sql else conn.execute(
             "SELECT DISTINCT submitted_by FROM orders "
             "WHERE submitted_by IS NOT NULL AND submitted_by != '' "
             "ORDER BY submitted_by"
@@ -2069,10 +2153,15 @@ def orders_list():
 def dashboard_mobile():
     today_label = local_now().strftime("%Y-%m-%d")
     today_clauses, today_params = created_between("o.created_at", today_label, today_label)
+    scope_sql, scope_params = order_scope("o")
+    if scope_sql:
+        today_clauses.append(scope_sql)
+        today_params.extend(scope_params)
     with get_db() as conn:
         status_rows = conn.execute(
-            "SELECT COALESCE(order_status, 'submitted') AS status, COUNT(*) AS total "
-            "FROM orders GROUP BY status"
+            "SELECT COALESCE(o.order_status, 'submitted') AS status, COUNT(*) AS total "
+            f"FROM orders o {('WHERE ' + scope_sql) if scope_sql else ''} GROUP BY status",
+            scope_params,
         ).fetchall()
         status_counts = {row["status"]: row["total"] for row in status_rows}
         todays_orders = conn.execute(
@@ -2122,6 +2211,10 @@ def orders_mobile():
 
     filters = []
     params = []
+    scope_sql, scope_params = order_scope("o")
+    if scope_sql:
+        filters.append(scope_sql)
+        params.extend(scope_params)
     if status_filter:
         filters.append("COALESCE(o.order_status, 'submitted') = ?")
         params.append(status_filter)
@@ -2187,7 +2280,7 @@ def download_order(order_number):
             "WHERE o.order_number = ?",
             (order_number,),
         ).fetchone()
-        if not order:
+        if not order or not can_see_order(order["submitted_by"]):
             flash("Order not found.", "error")
             return redirect(url_for("orders_list"))
         items = conn.execute(
@@ -2882,7 +2975,7 @@ def order_items(order_number):
             "WHERE o.order_number = ?",
             (order_number,),
         ).fetchone()
-        if not order:
+        if not order or not can_see_order(order["submitted_by"]):
             return {"error": "Not found"}, 404
         items = conn.execute(
             "SELECT oi.sku, oi.title_snapshot, oi.qty, oi.price_snapshot, "
@@ -2931,11 +3024,11 @@ def reorder(order_number):
     """Put an earlier order's items into the buyer's cart and open the catalog."""
     with get_db() as conn:
         order = conn.execute(
-            "SELECT o.id, o.customer_id, c.name AS customer_name "
+            "SELECT o.id, o.customer_id, o.submitted_by, c.name AS customer_name "
             "FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.order_number = ?",
             (order_number,),
         ).fetchone()
-        if not order:
+        if not order or not can_see_order(order["submitted_by"]):
             flash("Order not found.", "error")
             return redirect(url_for("orders_list"))
         rows = conn.execute(
@@ -3053,6 +3146,354 @@ def admin_return_url(action):
     if referrer.netloc == request.host and referrer.path == base and referrer.query:
         base = f"{base}?{referrer.query}"
     return f"{base}#{section}"
+
+
+# --- Sales insights (Admin > Insights) --------------------------------------
+INSIGHT_PERIODS = (
+    ("month", "This month"),
+    ("last_month", "Last month"),
+    ("30d", "Last 30 days"),
+    ("12w", "Last 12 weeks"),
+    ("year", "This year"),
+)
+INSIGHT_DEFAULT_PERIOD = "30d"
+QUIET_AFTER_DAYS = 30
+
+
+def _insight_window(key, today):
+    """Local calendar days (inclusive) of a period and of the one it is compared with."""
+    if key == "month":
+        start, end = today.replace(day=1), today
+        last_of_before = start - timedelta(days=1)
+        before_start = last_of_before.replace(day=1)
+        before_end = min(before_start + (end - start), last_of_before)
+        versus = "the same days last month"
+    elif key == "last_month":
+        end = today.replace(day=1) - timedelta(days=1)
+        start = end.replace(day=1)
+        before_end = start - timedelta(days=1)
+        before_start = before_end.replace(day=1)
+        versus = "the month before"
+    elif key == "12w":
+        start, end = today - timedelta(days=83), today
+        before_end = start - timedelta(days=1)
+        before_start = before_end - timedelta(days=83)
+        versus = "the 12 weeks before"
+    elif key == "year":
+        start, end = date(today.year, 1, 1), today
+        before_start = date(today.year - 1, 1, 1)
+        before_end = before_start + (end - start)
+        versus = "the same period last year"
+    else:
+        start, end = today - timedelta(days=29), today
+        before_end = start - timedelta(days=1)
+        before_start = before_end - timedelta(days=29)
+        versus = "the 30 days before"
+    return start, end, before_start, before_end, versus
+
+
+def _day_label(day, with_year=False):
+    return f"{day.day} {day.strftime('%b %Y' if with_year else '%b')}"
+
+
+def _range_label(start, end):
+    if start == end:
+        return _day_label(start, True)
+    if start.year != end.year:
+        return f"{_day_label(start, True)} – {_day_label(end, True)}"
+    if start.month == end.month:
+        return f"{start.day} – {_day_label(end, True)}"
+    return f"{_day_label(start)} – {_day_label(end, True)}"
+
+
+def _insight_buckets(key, start, end):
+    """Empty chart columns for the period: days, weeks or months."""
+    buckets = []
+    days = (end - start).days + 1
+    if key == "year":
+        unit = "month"
+        month = start
+        while month <= end:
+            following = date(month.year + (month.month // 12), (month.month % 12) + 1, 1)
+            last = min(following - timedelta(days=1), end)
+            buckets.append({"start": month, "end": last, "label": month.strftime("%b"),
+                            "title": month.strftime("%B %Y")})
+            month = following
+    elif days > 31:
+        unit = "week"
+        day = start
+        while day <= end:
+            last = min(day + timedelta(days=6), end)
+            buckets.append({"start": day, "end": last, "label": _day_label(day),
+                            "title": _range_label(day, last)})
+            day = last + timedelta(days=1)
+    else:
+        unit = "day"
+        for offset in range(days):
+            day = start + timedelta(days=offset)
+            buckets.append({"start": day, "end": day, "label": _day_label(day),
+                            "title": f"{day.strftime('%a')} {_day_label(day, True)}"})
+    # Label a handful of columns, counted back from the newest so today is named.
+    most = 12 if unit == "month" else 7
+    every = max(1, math.ceil(len(buckets) / most))
+    shown = 0
+    for index in range(len(buckets) - 1, -1, -1):
+        bucket = buckets[index]
+        bucket.update(revenue=0.0, orders=0, units=0, show_label=False, minor_label=False)
+        if (len(buckets) - 1 - index) % every == 0:
+            bucket["show_label"] = True
+            bucket["minor_label"] = shown % 2 == 1  # dropped on narrow screens
+            shown += 1
+    return unit, buckets
+
+
+def _axis_ticks(peak):
+    """Round axis values from 0 up to just past `peak`, in at most five steps."""
+    if peak <= 0:
+        return [0.0, 1.0]
+    magnitude = 10 ** math.floor(math.log10(peak))
+    for scale in (magnitude / 10, magnitude, magnitude * 10):
+        for nice in (1, 2, 2.5, 5):
+            step = nice * scale
+            count = math.ceil(peak / step - 1e-9)
+            if count <= 5:
+                return [step * index for index in range(count + 1)]
+    return [0.0, float(peak)]
+
+
+def _axis_label(value, top):
+    """One style per axis: in full under 10,000, compact (10K, 1.5M) above."""
+    if not value:
+        return "0"
+    if top >= 1_000_000:
+        return f"{value / 1_000_000:g}M"
+    if top >= 10_000:
+        return f"{value / 1_000:g}K"
+    return f"{value:,.0f}" if float(value).is_integer() else f"{value:,.2f}".rstrip("0").rstrip(".")
+
+
+def _change(current, previous):
+    """Percent change against the earlier period, or None when there is nothing to compare."""
+    if not previous:
+        return None
+    return round((current - previous) / previous * 100, 1)
+
+
+def build_insights(conn, period_key):
+    """Everything the Insights section shows for one period.
+
+    Cancelled orders are left out; days are days in the business time zone.
+    """
+    valid = {key for key, _ in INSIGHT_PERIODS}
+    key = period_key if period_key in valid else INSIGHT_DEFAULT_PERIOD
+    tz = app_tz()
+    today = timeutil.local_now(tz).date()
+    start, end, before_start, before_end, versus = _insight_window(key, today)
+    unit, buckets = _insight_buckets(key, start, end)
+
+    clauses, params = created_between("o.created_at", before_start, end)
+    rows = conn.execute(
+        "SELECT o.id, o.created_at, o.customer_id, TRIM(COALESCE(o.submitted_by, '')) AS seller, "
+        "COALESCE(SUM(oi.qty * oi.price_snapshot), 0) AS total, COALESCE(SUM(oi.qty), 0) AS units "
+        "FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id "
+        f"WHERE {' AND '.join([*clauses, _NOT_CANCELLED])} GROUP BY o.id",
+        params,
+    ).fetchall()
+
+    now = {"revenue": 0.0, "orders": 0, "units": 0, "buyers": set()}
+    before = {"revenue": 0.0, "orders": 0, "units": 0, "buyers": set()}
+    by_buyer, by_seller = {}, {}
+    for row in rows:
+        local = timeutil.to_local(row["created_at"], tz)
+        if not local:
+            continue
+        day = local.date()
+        if start <= day <= end:
+            bucket_totals = now
+        elif before_start <= day <= before_end:
+            bucket_totals = before
+        else:
+            continue
+        total = float(row["total"] or 0)
+        bucket_totals["revenue"] += total
+        bucket_totals["orders"] += 1
+        bucket_totals["units"] += int(row["units"] or 0)
+        bucket_totals["buyers"].add(row["customer_id"])
+        if bucket_totals is before:
+            continue
+        for bucket in buckets:
+            if bucket["start"] <= day <= bucket["end"]:
+                bucket["revenue"] += total
+                bucket["orders"] += 1
+                bucket["units"] += int(row["units"] or 0)
+                break
+        buyer = by_buyer.setdefault(row["customer_id"], {"revenue": 0.0, "orders": 0})
+        buyer["revenue"] += total
+        buyer["orders"] += 1
+        seller = by_seller.setdefault(row["seller"], {"revenue": 0.0, "orders": 0, "buyers": set()})
+        seller["revenue"] += total
+        seller["orders"] += 1
+        seller["buyers"].add(row["customer_id"])
+
+    # Chart scale
+    peak = max((bucket["revenue"] for bucket in buckets), default=0)
+    ticks = _axis_ticks(peak)
+    top = ticks[-1]
+    peak_index = None
+    for index, bucket in enumerate(buckets):
+        bucket["height"] = round(bucket["revenue"] / top * 100, 2) if top else 0
+        if peak > 0 and bucket["revenue"] == peak and peak_index is None:
+            peak_index = index
+    axis = [{"label": _axis_label(value, top), "position": round(value / top * 100, 2)} for value in ticks]
+
+    # Buyers: names, first-ever orders and who has gone quiet
+    customers = {
+        row["id"]: row for row in conn.execute("SELECT id, name, city FROM customers").fetchall()
+    }
+    history = conn.execute(
+        "SELECT o.customer_id, MIN(o.created_at) AS first_at, MAX(o.created_at) AS last_at, "
+        "COUNT(DISTINCT o.id) AS orders, COALESCE(SUM(oi.qty * oi.price_snapshot), 0) AS revenue "
+        "FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id "
+        f"WHERE {_NOT_CANCELLED} GROUP BY o.customer_id"
+    ).fetchall()
+    first_time = 0
+    quiet = []
+    for row in history:
+        first = timeutil.to_local(row["first_at"], tz)
+        last = timeutil.to_local(row["last_at"], tz)
+        if first and start <= first.date() <= end:
+            first_time += 1
+        customer = customers.get(row["customer_id"])
+        if customer and last:
+            days_quiet = (today - last.date()).days
+            if days_quiet >= QUIET_AFTER_DAYS:
+                quiet.append({
+                    "id": customer["id"],
+                    "name": split_customer_code(customer["name"])[1],
+                    "city": customer["city"] or "",
+                    "last_at": row["last_at"],
+                    "days": days_quiet,
+                    "orders": row["orders"],
+                    "revenue": row["revenue"] or 0,
+                })
+    quiet.sort(key=lambda item: (-item["revenue"], -item["days"]))
+    ordered_ever = {row["customer_id"] for row in history}
+    never_ordered = sum(1 for customer_id in customers if customer_id not in ordered_ever)
+
+    revenue = now["revenue"]
+
+    def share(value):
+        return round(value / revenue * 100, 1) if revenue else 0
+
+    top_buyers = []
+    for customer_id, totals in sorted(by_buyer.items(), key=lambda item: -item[1]["revenue"])[:8]:
+        customer = customers.get(customer_id)
+        top_buyers.append({
+            "id": customer["id"] if customer else None,
+            "name": split_customer_code(customer["name"])[1] if customer else "Buyer no longer in the app",
+            "city": (customer["city"] or "") if customer else "",
+            "revenue": totals["revenue"],
+            "orders": totals["orders"],
+            "share": share(totals["revenue"]),
+        })
+
+    period_clauses, period_params = created_between("o.created_at", start, end)
+    period_where = " AND ".join([*period_clauses, _NOT_CANCELLED])
+    top_products = [
+        {
+            "sku": row["sku"],
+            "title": row["title"],
+            "units": row["units"] or 0,
+            "orders": row["orders"],
+            "revenue": row["revenue"] or 0,
+            "share": share(row["revenue"] or 0),
+        }
+        for row in conn.execute(
+            "SELECT oi.sku, MAX(oi.title_snapshot) AS title, SUM(oi.qty) AS units, "
+            "SUM(oi.qty * oi.price_snapshot) AS revenue, COUNT(DISTINCT o.id) AS orders "
+            "FROM order_items oi JOIN orders o ON o.id = oi.order_id "
+            f"WHERE {period_where} GROUP BY oi.sku ORDER BY revenue DESC, units DESC LIMIT 8",
+            period_params,
+        ).fetchall()
+    ]
+    category_rows = conn.execute(
+        "SELECT COALESCE(NULLIF(TRIM(p.category), ''), 'No category') AS category, "
+        "SUM(oi.qty) AS units, SUM(oi.qty * oi.price_snapshot) AS revenue "
+        "FROM order_items oi JOIN orders o ON o.id = oi.order_id "
+        "LEFT JOIN products p ON p.sku = oi.sku "
+        f"WHERE {period_where} GROUP BY 1 ORDER BY revenue DESC",
+        period_params,
+    ).fetchall()
+    categories = [
+        {"name": row["category"], "units": row["units"] or 0, "revenue": row["revenue"] or 0,
+         "share": share(row["revenue"] or 0)}
+        for row in category_rows[:6]
+    ]
+    if len(category_rows) > 6:
+        rest = category_rows[6:]
+        rest_revenue = sum(row["revenue"] or 0 for row in rest)
+        categories.append({
+            "name": f"{len(rest)} other categories",
+            "units": sum(row["units"] or 0 for row in rest),
+            "revenue": rest_revenue,
+            "share": share(rest_revenue),
+        })
+
+    # Salesmen: everyone who sells, including those with nothing in the period
+    salesmen = [
+        {
+            "name": name or "Not recorded",
+            "orders": totals["orders"],
+            "buyers": len(totals["buyers"]),
+            "revenue": totals["revenue"],
+            "average": totals["revenue"] / totals["orders"] if totals["orders"] else 0,
+            "share": share(totals["revenue"]),
+        }
+        for name, totals in by_seller.items()
+    ]
+    for row in conn.execute("SELECT name FROM users WHERE role = 'user'").fetchall():
+        if row["name"] not in by_seller:
+            salesmen.append({"name": row["name"], "orders": 0, "buyers": 0, "revenue": 0.0,
+                             "average": 0, "share": 0})
+    salesmen.sort(key=lambda item: (-item["revenue"], item["name"].lower()))
+
+    def average(totals):
+        return totals["revenue"] / totals["orders"] if totals["orders"] else 0
+
+    kpis = [
+        {"label": "Sales", "kind": "money", "value": revenue,
+         "change": _change(revenue, before["revenue"]), "before": before["revenue"],
+         "note": f"{now['units']:,} unit{'' if now['units'] == 1 else 's'}"},
+        {"label": "Orders", "kind": "count", "value": now["orders"],
+         "change": _change(now["orders"], before["orders"]), "before": before["orders"], "note": ""},
+        {"label": "Average order", "kind": "money", "value": average(now),
+         "change": _change(average(now), average(before)), "before": average(before), "note": ""},
+        {"label": "Buyers who ordered", "kind": "count", "value": len(now["buyers"]),
+         "change": _change(len(now["buyers"]), len(before["buyers"])), "before": len(before["buyers"]),
+         "note": f"{first_time} for the first time" if first_time else ""},
+    ]
+    period_label = dict(INSIGHT_PERIODS)[key]
+    return {
+        "period": key,
+        "period_label": period_label,
+        "periods": INSIGHT_PERIODS,
+        "range_label": _range_label(start, end),
+        "versus": versus,
+        "kpis": kpis,
+        "unit": unit,
+        "buckets": buckets,
+        "axis": axis,
+        "peak_index": peak_index,
+        "has_sales": now["orders"] > 0,
+        "top_products": top_products,
+        "top_buyers": top_buyers,
+        "categories": categories,
+        "salesmen": salesmen,
+        "quiet_buyers": quiet[:6],
+        "quiet_total": len(quiet),
+        "quiet_after_days": QUIET_AFTER_DAYS,
+        "never_ordered": never_ordered,
+    }
 
 
 @app.route("/admin", methods=["GET", "POST"])
@@ -3918,78 +4359,8 @@ def admin():
             f"FROM products {product_where} ORDER BY title LIMIT ? OFFSET ?",
             (*product_params, product_limit_value, product_offset),
         ).fetchall()
-        _month_start_sql, _ = timeutil.month_range(app_tz())
-        month_start = datetime.fromisoformat(_month_start_sql)
-        sales_rows = conn.execute(
-            "SELECT o.assigned_user_id, u.name AS rep_name, "
-            "COUNT(DISTINCT o.id) AS orders_count, "
-            "COALESCE(SUM(oi.qty * oi.price_snapshot), 0) AS revenue "
-            "FROM orders o "
-            "LEFT JOIN users u ON u.id = o.assigned_user_id "
-            "LEFT JOIN order_items oi ON oi.order_id = o.id "
-            "WHERE o.created_at >= ? "
-            "GROUP BY o.assigned_user_id, u.name "
-            "ORDER BY revenue DESC",
-            (month_start.isoformat(),),
-        ).fetchall()
-        sales_performance = []
-        for row in sales_rows:
-            sales_performance.append(
-                {
-                    "rep_name": row["rep_name"] or "Unassigned",
-                    "orders_count": row["orders_count"],
-                    "revenue": row["revenue"] or 0,
-                }
-            )
-        visits_this_month = conn.execute(
-            "SELECT COUNT(*) AS total FROM customers WHERE last_visited_at >= ?",
-            (month_start.isoformat(),),
-        ).fetchone()["total"]
-        order_count_month = conn.execute(
-            "SELECT COUNT(*) AS total FROM orders WHERE created_at >= ?",
-            (month_start.isoformat(),),
-        ).fetchone()["total"]
-        conversion_rate = 0
-        if visits_this_month:
-            conversion_rate = round((order_count_month / visits_this_month) * 100, 1)
-        order_summary = conn.execute(
-            "SELECT customer_id, COUNT(*) AS order_count, MAX(created_at) AS last_order_date "
-            "FROM orders GROUP BY customer_id"
-        ).fetchall()
-        order_summary_map = {
-            row["customer_id"]: {
-                "order_count": row["order_count"],
-                "last_order_date": row["last_order_date"],
-            }
-            for row in order_summary
-        }
-        customers = conn.execute(
-            "SELECT id, name, last_visited_at, outstanding_balance FROM customers"
-        ).fetchall()
-        customer_health = []
-        for customer in customers:
-            summary = order_summary_map.get(customer["id"], {})
-            last_order_date = summary.get("last_order_date")
-            last_order_dt = None
-            if last_order_date:
-                try:
-                    last_order_dt = datetime.fromisoformat(last_order_date)
-                except ValueError:
-                    last_order_dt = None
-            days_since_order = (
-                (datetime.utcnow() - last_order_dt).days if last_order_dt else 999
-            )
-            order_count = summary.get("order_count", 0) or 0
-            score = max(0, 100 - days_since_order * 2 + order_count * 5)
-            customer_health.append(
-                {
-                    "name": customer["name"],
-                    "score": min(score, 100),
-                    "last_order_date": last_order_date,
-                    "outstanding_balance": customer["outstanding_balance"] or 0,
-                }
-            )
-        customer_health.sort(key=lambda item: item["score"])
+        _month_sql, _month_params = created_this_month("o.created_at")
+        insights = build_insights(conn, request.args.get("period", ""))
         audit_logs = conn.execute(
             "SELECT actor, action, entity, details, created_at FROM audit_logs "
             "ORDER BY created_at DESC LIMIT 20"
@@ -4009,8 +4380,8 @@ def admin():
         ).fetchone()
         orders_month = conn.execute(
             "SELECT COUNT(DISTINCT o.id) AS orders, COALESCE(SUM(oi.qty * oi.price_snapshot), 0) AS revenue "
-            "FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id WHERE o.created_at >= ?",
-            (month_start.isoformat(),),
+            f"FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id WHERE {_month_sql} AND {_NOT_CANCELLED}",
+            _month_params,
         ).fetchone()
         failed_exports = conn.execute(
             "SELECT COUNT(*) AS total FROM orders WHERE export_status = 'export_failed'"
@@ -4098,9 +4469,7 @@ def admin():
         product_page=product_page_value,
         product_total=total_products,
         product_has_more=total_products > (product_offset + product_limit_value),
-        sales_performance=sales_performance,
-        conversion_rate=conversion_rate,
-        customer_health=customer_health[:8],
+        insights=insights,
         audit_logs=audit_logs,
         admin_notifications=admin_notifications,
         salesmen=salesmen,

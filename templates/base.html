@@ -67,10 +67,10 @@
             {% endif %}
         </nav>
         <div class="sidebar-footer">
-            <div class="user-chip">
+            <a class="user-chip" href="{{ url_for('account') }}" title="My account">
                 <span class="avatar">{{ user.get('name', '?')|initials }}</span>
                 <span><strong>{{ user.get('name') }}</strong><small>{{ role_label }}</small></span>
-            </div>
+            </a>
             <a class="icon-button" href="{{ url_for('logout') }}" aria-label="Logout" title="Logout">{{ icon('log-out') }}</a>
         </div>
     </aside>
@@ -108,10 +108,11 @@
     <div class="sheet-backdrop mobile-menu" id="mobile-menu" hidden>
         <div class="sheet" role="dialog" aria-modal="true" aria-label="More options">
             <div class="sheet-handle" aria-hidden="true"></div>
-            <div class="sheet-user">
+            <a class="sheet-user" href="{{ url_for('account') }}">
                 <span class="avatar lg">{{ user.get('name', '?')|initials }}</span>
-                <span><strong>{{ user.get('name') }}</strong><small>{{ role_label }} account</small></span>
-            </div>
+                <span><strong>{{ user.get('name') }}</strong><small>{{ role_label }} · My account</small></span>
+                {{ icon('chevron-right', 'sheet-user-chevron') }}
+            </a>
             <nav class="sheet-nav">
                 <a href="{{ url_for('customer_new') }}">{{ icon('user-plus') }}<span>Add buyer</span></a>
                 <a href="{{ url_for('dashboard_mobile') }}">{{ icon('chart') }}<span>Order status</span></a>

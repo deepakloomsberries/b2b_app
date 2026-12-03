@@ -32,6 +32,15 @@
             panel.hidden = !active;
             panel.classList.toggle('active', active);
         });
+        // Bring the chosen option of a sideways-scrolling selector into view.
+        panels.find((panel) => panel.dataset.tab === id)?.querySelectorAll('.segmented .active').forEach((item) => {
+            const row = item.parentElement;
+            if (row.scrollWidth > row.clientWidth + 1) {
+                const rowRect = row.getBoundingClientRect();
+                const itemRect = item.getBoundingClientRect();
+                row.scrollLeft += itemRect.left - rowRect.left - (rowRect.width - itemRect.width) / 2;
+            }
+        });
         // Keep the active item visible in the sideways-scrolling strip (phones).
         const strip = tab.closest('.admin-nav');
         if (strip && strip.scrollWidth > strip.clientWidth + 1) {
@@ -250,4 +259,96 @@
             closeDialog(resetModal);
         }
     });
+
+    /* ---- Insights: read-out for the sales chart ----
+       Hovering, tapping or arrowing onto a column shows its value. The same
+       numbers are in the table under the chart, so nothing depends on this. */
+    const plot = document.getElementById('sales-chart');
+    if (plot) {
+        const cols = Array.from(plot.querySelectorAll('.chart-col'));
+        const tip = document.createElement('div');
+        tip.className = 'chart-tip';
+        tip.setAttribute('role', 'status');
+        const tipValue = document.createElement('strong');
+        const tipTitle = document.createElement('span');
+        const tipMeta = document.createElement('span');
+        tip.append(tipValue, tipTitle, tipMeta);
+        document.body.appendChild(tip);
+        let active = -1;
+
+        const hideTip = () => {
+            if (active >= 0) {
+                cols[active]?.classList.remove('is-active');
+            }
+            active = -1;
+            tip.classList.remove('is-open');
+        };
+
+        const showTip = (index) => {
+            const col = cols[index];
+            if (!col) {
+                return;
+            }
+            if (active >= 0 && active !== index) {
+                cols[active]?.classList.remove('is-active');
+            }
+            active = index;
+            col.classList.add('is-active');
+            // Values and names are plain text, never markup.
+            tipValue.textContent = col.dataset.tipValue || '';
+            tipTitle.textContent = col.dataset.tipTitle || '';
+            tipMeta.textContent = col.dataset.tipMeta || '';
+            tip.classList.add('is-open');
+            const colRect = col.getBoundingClientRect();
+            const barRect = (col.querySelector('.chart-bar') || col).getBoundingClientRect();
+            const tipRect = tip.getBoundingClientRect();
+            const margin = 8;
+            let left = colRect.left + colRect.width / 2 - tipRect.width / 2;
+            left = Math.max(margin, Math.min(left, window.innerWidth - tipRect.width - margin));
+            let top = Math.min(barRect.top, colRect.bottom) - tipRect.height - 10;
+            if (top < margin) {
+                top = colRect.bottom + 10;
+            }
+            tip.style.left = `${Math.round(left)}px`;
+            tip.style.top = `${Math.round(top)}px`;
+        };
+
+        cols.forEach((col, index) => {
+            col.addEventListener('pointerenter', () => showTip(index));
+            col.addEventListener('pointerdown', () => showTip(index));
+        });
+        plot.addEventListener('pointerleave', (event) => {
+            if (event.pointerType !== 'touch') {
+                hideTip();
+            }
+        });
+        document.addEventListener('pointerdown', (event) => {
+            if (!plot.contains(event.target)) {
+                hideTip();
+            }
+        });
+        window.addEventListener('scroll', hideTip, { passive: true });
+        window.addEventListener('resize', hideTip);
+        plot.addEventListener('keydown', (event) => {
+            const last = cols.length - 1;
+            let next = null;
+            if (event.key === 'ArrowLeft') {
+                next = active < 0 ? last : Math.max(0, active - 1);
+            } else if (event.key === 'ArrowRight') {
+                next = active < 0 ? 0 : Math.min(last, active + 1);
+            } else if (event.key === 'Home') {
+                next = 0;
+            } else if (event.key === 'End') {
+                next = last;
+            } else if (event.key === 'Escape') {
+                hideTip();
+                return;
+            }
+            if (next !== null) {
+                event.preventDefault();
+                showTip(next);
+            }
+        });
+        plot.addEventListener('blur', hideTip);
+    }
 })();

@@ -57,6 +57,7 @@ SETTINGS = {
     "allow_oversell": {"type": "bool", "default": False},
     "credit_limit": {"type": "float", "default": 0.0, "min": 0.0, "max": 1_000_000_000.0},
     "order_number_prefix": {"type": "code", "default": "ORD", "max": 8},
+    "salesman_scope": {"type": "choice", "default": "all", "choices": ["all", "own"]},
     # --- Pricing & tax --------------------------------------------------------
     "currency_symbol": {"type": "text", "default": "SAR", "max": 10, "required": True},
     "vat_rate": {"type": "float", "default": 15.0, "min": 0.0, "max": 100.0},

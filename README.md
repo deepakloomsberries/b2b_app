@@ -18,6 +18,13 @@ A self-hosted B2B order capture app built with Flask, SQLite, and optional Googl
 - Up to 4 product images per SKU
 - Customer visit marking and location fields
 - PWA support (installable on mobile)
+- Buyer page: order history, usual products, repeat last order, call / WhatsApp / directions
+- Order PDF to share, and a confirmation page that is safe to refresh
+- Admin > Settings: brand, catalogue display, time zone, currency, VAT, order rules, document details
+- Admin > Insights: sales by day/week/month, top products, buyers, categories and salesmen
+- My account: every user can change their own password (other devices are signed out)
+- Optional: salesmen see only their own orders (Admin > Settings > Orders)
+- Automatic daily database backup (last 14 kept in `backups/` beside the database; `AUTO_BACKUP=off` disables)
 
 ## Setup
 

@@ -8795,6 +8795,600 @@ a.buyer-top:hover .buyer-name {
     font-weight: 500;
 }
 
+/* ---- My account -------------------------------------------------------- */
+a.user-chip,
+a.sheet-user {
+    color: inherit;
+    text-decoration: none;
+}
+
+a.user-chip {
+    flex: 1;
+    min-width: 0;
+    margin: -6px;
+    padding: 6px;
+    border-radius: var(--r);
+}
+
+a.user-chip:hover {
+    background: var(--surface-3);
+}
+
+.sheet-user-chevron {
+    width: 18px;
+    height: 18px;
+    margin-left: auto;
+    color: var(--faint);
+}
+
+.account-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    max-width: 860px;
+}
+
+@media (min-width: 860px) {
+    .account-layout {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+        gap: 20px;
+        align-items: start;
+    }
+}
+
+.account-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px 14px;
+    align-items: center;
+    padding-top: 18px;
+}
+
+.account-card > :not(.avatar):not(.account-id) {
+    grid-column: 1 / -1;
+}
+
+.account-id {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.account-id strong {
+    font-family: var(--font-display);
+    font-size: 19px;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.account-id span {
+    color: var(--muted);
+    font-size: 13.5px;
+}
+
+.account-month {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0;
+    padding: 12px;
+    border-radius: var(--r);
+    background: var(--surface-2);
+}
+
+.account-month dt {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.account-month dd {
+    margin: 2px 0 0;
+    font-family: var(--font-display);
+    font-size: 17px;
+    font-weight: 700;
+}
+
+.account-card .panel-note {
+    padding: 0;
+}
+
+/* ---- Insights (Admin) ----------------------------------------------------
+   One series, so one colour: a version of the accent checked for contrast on
+   white. Text around the marks always uses the normal text colours. */
+:root {
+    --chart-1: #d9707f;
+    --chart-grid: #ece9e5;
+}
+
+:root[data-accent="gold"] { --chart-1: #b5851a; }
+:root[data-accent="sage"] { --chart-1: #4f9a62; }
+:root[data-accent="ocean"] { --chart-1: #3f7fb0; }
+:root[data-accent="plum"] { --chart-1: #8a5aa6; }
+
+.insight-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+    margin-bottom: 16px;
+    min-width: 0;
+}
+
+.insight-range {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.35;
+}
+
+.insight-range .icon {
+    flex: none;
+    width: 15px;
+    height: 15px;
+}
+
+.insight-kpis {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+}
+
+.insight-kpi {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 14px 16px;
+}
+
+.insight-kpi:nth-child(2n) {
+    border-left: 1px solid var(--border);
+}
+
+.insight-kpi:nth-child(n + 3) {
+    border-top: 1px solid var(--border);
+}
+
+/* Figures in the everyday sans, with normal (not fixed-width) digits. */
+.insight-value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 5px;
+    font-family: var(--font);
+    font-size: 21px;
+    font-weight: 650;
+    line-height: 1.2;
+    color: var(--text);
+}
+
+.insight-value small {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+.insight-compare {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 6px;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+.insight-delta {
+    font-weight: 650;
+    color: var(--text-2);
+    white-space: nowrap;
+}
+
+.insight-delta.is-up { color: var(--success-ink); }
+.insight-delta.is-down { color: var(--danger-ink); }
+
+@media (min-width: 900px) {
+    .insight-kpis {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .insight-kpi {
+        padding: 16px 20px;
+    }
+
+    .insight-kpi + .insight-kpi {
+        border-left: 1px solid var(--border);
+    }
+
+    .insight-kpi:nth-child(n + 3) {
+        border-top: 0;
+    }
+
+    .insight-value {
+        font-size: 24px;
+    }
+}
+
+.insight-panel {
+    margin-bottom: 16px;
+}
+
+.admin-grid > .insight-panel {
+    margin-bottom: 0;
+}
+
+.insight-subhead {
+    margin-top: 28px;
+}
+
+/* Column chart */
+.chart {
+    --axis-w: 46px;
+    margin: 0;
+    min-width: 0;
+}
+
+.chart-plot {
+    position: relative;
+    height: 220px;
+    margin: 24px 0 0 var(--axis-w);
+    border-radius: 2px;
+}
+
+.chart-plot:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 6px;
+}
+
+.chart-gridline {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 0;
+    border-top: 1px solid var(--chart-grid);
+}
+
+.chart-gridline.is-base {
+    border-top-color: var(--border-strong);
+}
+
+.chart-gridline span {
+    position: absolute;
+    right: 100%;
+    margin-right: 8px;
+    transform: translateY(-50%);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.chart-cols {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: stretch;
+}
+
+/* The whole column is the hover target, not just the painted bar. */
+.chart-col {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0 1px;
+}
+
+.chart-bar {
+    display: block;
+    width: 100%;
+    max-width: 24px;
+    border-radius: 4px 4px 0 0;
+    background: var(--chart-1);
+}
+
+.chart-bar.has-value {
+    min-height: 2px;
+}
+
+.chart-col.is-active {
+    background: rgba(10, 10, 10, 0.045);
+}
+
+.chart-col.is-active .chart-bar {
+    filter: brightness(0.86);
+}
+
+.chart-peak {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    color: var(--text-2);
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+/* With many thin columns, labels at the two ends stay inside the plot. */
+.chart.is-dense .chart-col.is-first .chart-peak { left: 0; transform: none; }
+.chart.is-dense .chart-col.is-last .chart-peak { left: auto; right: 0; transform: none; }
+
+.chart-axis {
+    display: flex;
+    height: 26px;
+    margin-left: var(--axis-w);
+}
+
+.chart-axis span {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.chart-axis b {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.chart.is-dense .chart-axis span:first-child b { left: 0; transform: none; }
+.chart.is-dense .chart-axis span:last-child b { left: auto; right: 0; transform: none; }
+
+@media (max-width: 599px) {
+    .chart {
+        --axis-w: 40px;
+    }
+
+    .chart-plot {
+        height: 190px;
+    }
+
+    .chart-axis b.is-minor {
+        display: none;
+    }
+}
+
+.chart-table {
+    margin-top: 10px;
+    border-top: 1px solid var(--border);
+    padding-top: 10px;
+}
+
+.chart-table summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 32px;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+    border-radius: var(--r-sm);
+}
+
+.chart-table summary::-webkit-details-marker {
+    display: none;
+}
+
+.chart-table summary:hover {
+    color: var(--text);
+}
+
+.chart-table summary .icon {
+    width: 15px;
+    height: 15px;
+}
+
+.chart-table[open] summary {
+    margin-bottom: 8px;
+    color: var(--text);
+}
+
+.chart-tip {
+    position: fixed;
+    z-index: 80;
+    top: 0;
+    left: 0;
+    max-width: 240px;
+    padding: 8px 11px;
+    border-radius: var(--r);
+    background: #1c1a19;
+    color: #fff;
+    box-shadow: var(--shadow-md);
+    font-size: 12.5px;
+    line-height: 1.4;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.1s linear;
+}
+
+.chart-tip.is-open {
+    opacity: 1;
+    visibility: visible;
+}
+
+.chart-tip strong {
+    display: block;
+    font-size: 14px;
+    font-weight: 650;
+}
+
+.chart-tip span {
+    display: block;
+    color: rgba(255, 255, 255, 0.74);
+}
+
+/* Ranked lists: name and value on one line, a thin bar underneath */
+.rank-list {
+    display: grid;
+    gap: 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.rank-row {
+    min-width: 0;
+}
+
+.rank-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+}
+
+.rank-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+a.rank-name:hover {
+    text-decoration: underline;
+}
+
+.rank-value {
+    flex: none;
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.rank-track {
+    height: 8px;
+    margin: 6px 0 5px;
+}
+
+.rank-bar {
+    display: block;
+    height: 100%;
+    min-width: 2px;
+    border-radius: 0 4px 4px 0;
+    background: var(--chart-1);
+}
+
+.rank-meta {
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+.rank-name small {
+    margin-left: 4px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.rank-row.is-idle .rank-name,
+.rank-row.is-idle .rank-value {
+    color: var(--muted);
+    font-weight: 500;
+}
+
+.rank-row.is-idle .rank-track {
+    height: 0;
+    margin: 3px 0 0;
+}
+
+/* Buyers to follow up */
+.quiet-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.quiet-list li + li {
+    border-top: 1px solid var(--border);
+}
+
+.quiet-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 11px 0;
+    color: inherit;
+}
+
+.quiet-list li:first-child .quiet-row {
+    padding-top: 2px;
+}
+
+.quiet-main,
+.quiet-side {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.quiet-main {
+    flex: 1 1 auto;
+}
+
+.quiet-side {
+    flex: none;
+    max-width: 55%;
+    text-align: right;
+}
+
+.quiet-row strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.quiet-main strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.quiet-row small {
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.35;
+}
+
+.quiet-row:hover .quiet-main strong {
+    text-decoration: underline;
+}
+
+.quiet-chevron {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--faint);
+}
+
 /* ---- Error pages ----------------------------------------------------- */
 .error-state {
     display: flex;

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_header with context %}
+
+{% block title %}My account · {{ brand_name }} Sales{% endblock %}
+{% block body_class %}account-page{% endblock %}
+
+{% block content %}
+{% set role_names = {'user': 'Salesman', 'warehouse': 'Warehouse', 'admin': 'Admin'} %}
+{% call page_header('My account', subtitle='Your details and password.', back=url_for('home')) %}{% endcall %}
+
+<div class="account-layout">
+    <section class="panel">
+        <div class="panel-body account-card">
+            <span class="avatar lg">{{ account.name|initials }}</span>
+            <div class="account-id">
+                <strong>{{ account.name }}</strong>
+                <span>{{ role_names.get(account.role, 'Salesman') }}</span>
+            </div>
+            <ul class="buyer-meta">
+                <li>{{ icon('mail') }}<span>{{ account.email or 'No email set' }}</span></li>
+                <li>{{ icon('phone') }}<span>{{ account.phone or 'No phone set' }}</span></li>
+            </ul>
+            <dl class="account-month">
+                <div><dt>My orders this month</dt><dd>{{ my_orders }}</dd></div>
+                <div><dt>My sales this month</dt><dd>{{ settings.currency_symbol }} {{ my_revenue|money }}</dd></div>
+            </dl>
+            <p class="panel-note">To change your name, email or phone, ask an admin.</p>
+            <a class="button secondary wide" href="{{ url_for('logout') }}">{{ icon('log-out') }}<span>Log out</span></a>
+        </div>
+    </section>
+
+    <section class="panel">
+        <div class="panel-header"><div><h2>Change password</h2><p>You stay signed in on this device. Other devices are signed out.</p></div></div>
+        <div class="panel-body">
+            <form method="post" class="admin-form" autocomplete="off">
+                {% include "_csrf_field.html" %}
+                <label class="field">
+                    <span class="field-label">Current password</span>
+                    <input type="password" name="current_password" required autocomplete="current-password">
+                </label>
+                <label class="field">
+                    <span class="field-label">New password</span>
+                    <input type="password" name="new_password" required minlength="{{ min_password_length }}" autocomplete="new-password">
+                    <span class="field-hint">At least {{ min_password_length }} characters.</span>
+                </label>
+                <label class="field">
+                    <span class="field-label">New password again</span>
+                    <input type="password" name="confirm_password" required minlength="{{ min_password_length }}" autocomplete="new-password">
+                </label>
+                <div class="admin-form-actions">
+                    <button type="submit" class="button">{{ icon('lock') }}<span>Change password</span></button>
+                </div>
+            </form>
+        </div>
+    </section>
+</div>
+{% endblock %}
