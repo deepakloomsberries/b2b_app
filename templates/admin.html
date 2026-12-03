@@ -1,46 +1,46 @@
 {% extends "base.html" %}
+{% from "_macros.html" import page_header with context %}
 
+{% block title %}Admin · B2B Order App{% endblock %}
 {% block body_class %}admin-page{% endblock %}
+{% block page_class %}page-wide{% endblock %}
 
 {% block content %}
-<section class="page-header">
-    <div>
-        <h1>Admin</h1>
-        <p>Manage the catalogue, pricing, users, and app configuration.</p>
-    </div>
-</section>
+{% call page_header('Admin', subtitle='Catalogue, pricing, users and app settings.', back=url_for('home')) %}
+    <a class="button small secondary header-button" href="{{ url_for('admin_items') }}">{{ icon('package') }}<span>Item management</span></a>
+{% endcall %}
 
-<div class="warning-banner">Internal use only.</div>
+<p class="admin-note">{{ icon('lock') }}<span>Internal use only — changes here apply to every user.</span></p>
 
 {% if message %}
-    <div class="flash success">{{ message }}</div>
+    <div class="alert alert-success" role="status">{{ icon('check-circle') }}<span>{{ message }}</span></div>
 {% endif %}
 {% if warning %}
-    <div class="flash error">{{ warning }}</div>
+    <div class="alert alert-error" role="alert">{{ icon('alert') }}<span>{{ warning }}</span></div>
 {% endif %}
 
 <div class="admin-tabs" role="tablist" aria-label="Admin sections">
-    <button class="admin-tab" type="button" role="tab" data-tab="catalogue" aria-controls="admin-panel-catalogue">Catalogue &amp; Stock</button>
-    <button class="admin-tab" type="button" role="tab" data-tab="images" aria-controls="admin-panel-images">Images</button>
-    <button class="admin-tab" type="button" role="tab" data-tab="products" aria-controls="admin-panel-products">Products</button>
-    <button class="admin-tab" type="button" role="tab" data-tab="pricing" aria-controls="admin-panel-pricing">Salesman Pricing</button>
-    <button class="admin-tab" type="button" role="tab" data-tab="users" aria-controls="admin-panel-users">Users</button>
-    <button class="admin-tab" type="button" role="tab" data-tab="notifications" aria-controls="admin-panel-notifications">Notifications</button>
-    <button class="admin-tab" type="button" role="tab" data-tab="customers" aria-controls="admin-panel-customers">Customers</button>
-    <button class="admin-tab" type="button" role="tab" data-tab="insights" aria-controls="admin-panel-insights">Insights</button>
-    <button class="admin-tab" type="button" role="tab" data-tab="audit" aria-controls="admin-panel-audit">Audit Logs</button>
-    <button class="admin-tab" type="button" role="tab" data-tab="settings" aria-controls="admin-panel-settings">Settings</button>
+    <button class="admin-tab" type="button" role="tab" data-tab="catalogue" aria-controls="admin-panel-catalogue">{{ icon('upload') }}<span>Catalogue</span></button>
+    <button class="admin-tab" type="button" role="tab" data-tab="images" aria-controls="admin-panel-images">{{ icon('image') }}<span>Images</span></button>
+    <button class="admin-tab" type="button" role="tab" data-tab="products" aria-controls="admin-panel-products">{{ icon('package') }}<span>Products</span></button>
+    <button class="admin-tab" type="button" role="tab" data-tab="pricing" aria-controls="admin-panel-pricing">{{ icon('tag') }}<span>Pricing</span></button>
+    <button class="admin-tab" type="button" role="tab" data-tab="users" aria-controls="admin-panel-users">{{ icon('users') }}<span>Users</span></button>
+    <button class="admin-tab" type="button" role="tab" data-tab="notifications" aria-controls="admin-panel-notifications">{{ icon('bell') }}<span>Notifications</span></button>
+    <button class="admin-tab" type="button" role="tab" data-tab="customers" aria-controls="admin-panel-customers">{{ icon('store') }}<span>Customers</span></button>
+    <button class="admin-tab" type="button" role="tab" data-tab="insights" aria-controls="admin-panel-insights">{{ icon('chart') }}<span>Insights</span></button>
+    <button class="admin-tab" type="button" role="tab" data-tab="audit" aria-controls="admin-panel-audit">{{ icon('audit') }}<span>Audit log</span></button>
+    <button class="admin-tab" type="button" role="tab" data-tab="settings" aria-controls="admin-panel-settings">{{ icon('settings') }}<span>Settings</span></button>
 </div>
 
 <div class="admin-tab-panel" id="admin-panel-catalogue" role="tabpanel" data-tab="catalogue">
     <div class="admin-grid">
         <div class="card admin-section admin-section-wide">
-            <h2>Upload Catalogue CSV/Excel</h2>
-            <p>Choose replace or upsert. CSV/Excel columns:</p>
+            <h2>Upload catalogue (CSV / Excel)</h2>
+            <p>Add or update products in bulk. Expected columns:</p>
             <div class="code-block">sku, title, price, cash_price, credit_price, category, subcategory, sub_subcategory, mfr_no, sort_order, image_url, image_url_1, image_url_2, image_url_3, image_url_4, category_image_url, subcategory_image_url, sub_subcategory_image_url</div>
             <div class="admin-actions">
-                <a class="button secondary small" href="{{ url_for('download_catalogue') }}">Download current catalogue</a>
-                <a class="button secondary small" href="{{ url_for('download_catalogue_sample') }}">Download sample file</a>
+                <a class="button secondary small" href="{{ url_for('download_catalogue') }}" data-no-progress>{{ icon('download') }}Current catalogue</a>
+                <a class="button secondary small" href="{{ url_for('download_catalogue_sample') }}" data-no-progress>{{ icon('download') }}Sample file</a>
             </div>
             <form method="post" enctype="multipart/form-data" id="catalogue-upload-form">
                 {% include "_csrf_field.html" %}
@@ -53,12 +53,13 @@
                     </select>
                 </label>
                 <div class="warning-banner" id="replace-mode-warning" hidden>
-                    ⚠ "Replace ALL products" deletes every existing product that is not in the file you upload,
+                    {{ icon('alert') }}
+                    <span>"Replace ALL products" deletes every existing product that is not in the file you upload,
                     including their images and stock links. Use "Add / update by SKU" to add a new item without
-                    affecting the rest of your catalogue.
+                    affecting the rest of your catalogue.</span>
                 </div>
                 <input type="file" name="catalogue_csv" accept=".csv,.xlsx" required>
-                <button type="submit" class="button">Upload</button>
+                <button type="submit" class="button">{{ icon('upload') }}Upload catalogue</button>
             </form>
             <script>
                 (() => {
@@ -351,11 +352,13 @@
                         <input type="checkbox" class="admin-row-select" name="skus" value="{{ product.sku }}"
                                form="bulk-delete-products-form" aria-label="Select {{ product.title }} for bulk delete">
                         {% if product.image_url %}
-                            <img src="{{ product.image_url }}" alt="{{ product.title }}" loading="lazy" decoding="async">
+                            <img src="{{ product.image_url }}" alt="" loading="lazy" decoding="async">
+                        {% else %}
+                            <span class="admin-thumb-placeholder">{{ icon('image') }}</span>
                         {% endif %}
                         <div>
-                            <div class="title">{{ product.title }}</div>
-                            <div class="meta">SKU: {{ product.sku }}</div>
+                            <div class="title">{{ product.title|product_title(product.sku) }}</div>
+                            <div class="meta">SKU {{ product.sku }}{% if not product.is_active %} · <span class="text-danger">Hidden from catalogue</span>{% endif %}</div>
                         </div>
                         <form method="post" class="inline-form">
                             {% include "_csrf_field.html" %}
@@ -410,8 +413,8 @@
                 {% for product in pricing_products %}
                     <li class="admin-list-item pricing-row">
                         <div>
-                            <div class="title">{{ product.title }}</div>
-                            <div class="meta">SKU: {{ product.sku }} · Standard: {{ app_settings.currency_symbol }} {{ '%.2f'|format(product.price if product.price is not none else product.price_credit or 0) }}</div>
+                            <div class="title">{{ product.title|product_title(product.sku) }}</div>
+                            <div class="meta">SKU {{ product.sku }} · Standard: {{ app_settings.currency_symbol }} {{ '%.2f'|format(product.price if product.price is not none else product.price_credit or 0) }}</div>
                         </div>
                         <form method="post" class="inline-form pricing-form">
                             {% include "_csrf_field.html" %}
@@ -615,7 +618,7 @@
             <h2>Customer Management</h2>
             <p>Add, edit, or remove buyer details.</p>
             <details class="admin-add-details">
-                <summary class="button">+ Add Customer</summary>
+                <summary class="button">{{ icon('user-plus') }}Add customer</summary>
                 <form method="post" class="form-card compact admin-add-form">
                 {% include "_csrf_field.html" %}
                 <input type="hidden" name="action" value="add_customer">
@@ -628,7 +631,7 @@
                 <div class="form-row">
                     <label class="form-field">
                         <span>Phone Code</span>
-                        <input type="text" name="phone_code" value="+91" required>
+                        <input type="text" name="phone_code" value="+966" required>
                     </label>
                     <label class="form-field">
                         <span>Phone Number</span>
@@ -666,7 +669,7 @@
                 </div>
                 <label>
                     Country
-                    <input type="text" name="country" required>
+                    <input type="text" name="country" value="Saudi Arabia" required>
                 </label>
                 <label>
                     Zip Code
@@ -706,16 +709,17 @@
             <h2 class="admin-subheading">Buyers ({{ admin_customers|length }})</h2>
             <ul class="admin-list">
                 {% for customer in admin_customers %}
-                    <li class="admin-list-item">
-                        <div>
-                            <div class="title">{{ customer.name }}</div>
-                            <div class="meta">{{ customer.phone or "No phone" }} · {{ customer.city or "No city" }}</div>
-                            <div class="meta">Outstanding: SAR {{ '%.2f'|format(customer.outstanding_balance or 0) }}</div>
-                        </div>
-                        <div class="admin-item-actions">
-                            <details>
-                                <summary class="button small secondary">Edit</summary>
-                                <form method="post" class="form-card compact">
+                    <li class="admin-list-item admin-edit-row">
+                        <details class="admin-edit">
+                            <summary>
+                                <div class="admin-list-main">
+                                    <div class="title">{{ customer.name }}</div>
+                                    <div class="meta">{{ customer.phone or "No phone" }} · {{ customer.city or "No city" }}</div>
+                                    <div class="meta">Outstanding: SAR {{ '%.2f'|format(customer.outstanding_balance or 0) }}</div>
+                                </div>
+                                <span class="button small secondary admin-edit-toggle">{{ icon('pencil') }}<span>Edit</span></span>
+                            </summary>
+                            <form method="post" class="form-card compact admin-edit-form">
                                     {% include "_csrf_field.html" %}
                                     <input type="hidden" name="action" value="update_customer">
                                     <input type="hidden" name="customer_id" value="{{ customer.id }}">
@@ -804,14 +808,13 @@
                                         <button type="submit" class="button small">Save</button>
                                     </div>
                                 </form>
-                            </details>
-                            <form method="post" data-confirm="Delete {{ customer.name }}? This cannot be undone.">
+                        </details>
+                        <form method="post" class="admin-row-delete" data-confirm="Delete {{ customer.name }}? This cannot be undone.">
                                 {% include "_csrf_field.html" %}
                                 <input type="hidden" name="action" value="delete_customer">
                                 <input type="hidden" name="customer_id" value="{{ customer.id }}">
-                                <button type="submit" class="button small danger">Delete</button>
+                                <button type="submit" class="button small danger" aria-label="Delete {{ customer.name }}">{{ icon('trash') }}<span>Delete</span></button>
                             </form>
-                        </div>
                     </li>
                 {% else %}
                     <li class="admin-list-item">No customers found.</li>
@@ -863,7 +866,7 @@
                             <div class="meta">Last order: {{ customer.last_order_date|format_dt or "No orders yet" }}</div>
                             <div class="meta">Outstanding: SAR {{ '%.2f'|format(customer.outstanding_balance) }}</div>
                         </div>
-                        <span class="health-score">{{ customer.score }}</span>
+                        <span class="health-score {{ 'low' if customer.score < 40 else ('mid' if customer.score < 70 else 'high') }}">{{ customer.score }}</span>
                     </li>
                 {% else %}
                     <li class="health-item">No customer health data yet.</li>
@@ -1003,27 +1006,29 @@
     </div>
 </div>
 
-<dialog id="reset-password-modal" class="modal">
+<dialog id="reset-password-modal" class="modal modal-confirm">
     <div class="modal-surface">
-        <form method="post" class="form-card">
+        <form method="post" class="form-card reset-form">
             {% include "_csrf_field.html" %}
             <input type="hidden" name="action" value="reset_user_password">
             <input type="hidden" name="user_id" id="reset-user-id">
-            <h3>Reset Password</h3>
+            <span class="confirm-icon">{{ icon('lock') }}</span>
+            <h3>Reset password</h3>
             <p class="muted" id="reset-user-label"></p>
-            <label>
-                New Password
-                <input type="password" name="new_password" required>
+            <label class="field">
+                <span class="field-label">New password</span>
+                <input type="password" name="new_password" required autocomplete="new-password">
             </label>
-            <div class="action-row">
-                <button type="submit" class="button">Save</button>
+            <div class="modal-footer">
                 <button type="button" class="button secondary" id="close-reset-modal">Cancel</button>
+                <button type="submit" class="button">Save password</button>
             </div>
         </form>
     </div>
 </dialog>
 
 <script>
+(function () {
     const resetModal = document.getElementById('reset-password-modal');
     const resetUserIdInput = document.getElementById('reset-user-id');
     const resetUserLabel = document.getElementById('reset-user-label');
@@ -1069,14 +1074,6 @@
         if (event.target === resetModal) {
             closeDialog(resetModal);
         }
-    });
-
-    document.querySelectorAll('[data-confirm]').forEach((form) => {
-        form.addEventListener('submit', (event) => {
-            if (!confirm(form.dataset.confirm)) {
-                event.preventDefault();
-            }
-        });
     });
 
     const productCheckboxes = Array.from(document.querySelectorAll('.admin-row-select'));
@@ -1137,6 +1134,13 @@
             panel.hidden = !isActive;
             panel.classList.toggle('active', isActive);
         });
+        // Keep the active tab visible in the scrollable tab strip (phones).
+        const bar = targetTab.parentElement;
+        if (bar && bar.scrollWidth > bar.clientWidth) {
+            const barRect = bar.getBoundingClientRect();
+            const tabRect = targetTab.getBoundingClientRect();
+            bar.scrollLeft += (tabRect.left - barRect.left) - (barRect.width - tabRect.width) / 2;
+        }
     };
 
     const initialTab = window.location.hash.replace('#', '') || adminTabs[0]?.dataset.tab;
@@ -1152,5 +1156,6 @@
     window.addEventListener('hashchange', () => {
         setActiveTab(window.location.hash.replace('#', ''));
     });
+})();
 </script>
 {% endblock %}

@@ -1,21 +1,18 @@
 {% extends "base.html" %}
+{% from "_macros.html" import page_header with context %}
 
-{% block body_class %}admin-page{% endblock %}
+{% block title %}Item management · B2B Order App{% endblock %}
+{% block body_class %}admin-page items-page{% endblock %}
+{% block page_class %}page-wide{% endblock %}
 
 {% block content %}
-<section class="page-header">
-    <div>
-        <h1>Item Management</h1>
-        <p>Manage catalogue items, pricing, and images.</p>
-    </div>
-    <a class="button secondary small" href="{{ url_for('admin') }}">Back to Admin</a>
-</section>
+{{ page_header('Item management', subtitle='Add and edit catalogue items, prices and images.', back=url_for('admin'), back_label='Back to Admin') }}
 
 {% if message %}
-    <div class="flash success">{{ message }}</div>
+    <div class="alert alert-success" role="status">{{ icon('check-circle') }}<span>{{ message }}</span></div>
 {% endif %}
 {% if warning %}
-    <div class="flash error">{{ warning }}</div>
+    <div class="alert alert-error" role="alert">{{ icon('alert') }}<span>{{ warning }}</span></div>
 {% endif %}
 
 <div class="admin-grid admin-items-grid">
@@ -47,14 +44,15 @@
         </div>
         <ul class="admin-list">
             {% for product in products %}
-                <li class="admin-list-item">
+                <li class="admin-list-item{% if edit_product and edit_product.sku == product.sku %} is-editing{% endif %}">
                     {% if product.image_url %}
-                        <img src="{{ product.image_url }}" alt="{{ product.title }}" loading="lazy" decoding="async">
+                        <img src="{{ product.image_url }}" alt="" loading="lazy" decoding="async">
+                    {% else %}
+                        <span class="admin-thumb-placeholder">{{ icon('image') }}</span>
                     {% endif %}
                     <div>
-                        <div class="title">{{ product.title }}</div>
-                        <div class="meta">SKU: {{ product.sku }}</div>
-                        <div class="meta">SAR {{ '%.2f'|format(product.price or 0) }}</div>
+                        <div class="title">{{ product.title|product_title(product.sku) }}</div>
+                        <div class="meta">SKU {{ product.sku }} · SAR {{ product.price|money }}</div>
                     </div>
                     <div class="admin-item-actions">
                         {% if product.is_active %}
@@ -62,7 +60,7 @@
                         {% else %}
                             <span class="pill muted">Hidden</span>
                         {% endif %}
-                        <a class="button small secondary" href="{{ url_for('admin_items', q=product_query, limit=product_limit, page=product_page, sku=product.sku) }}">Edit</a>
+                        <a class="button small secondary" href="{{ url_for('admin_items', q=product_query, limit=product_limit, page=product_page, sku=product.sku) }}#item-form" aria-label="Edit {{ product.sku }}">{{ icon('pencil') }}<span>Edit</span></a>
                     </div>
                 </li>
             {% else %}
@@ -70,8 +68,9 @@
             {% endfor %}
         </ul>
     </div>
-    <div class="card admin-section">
-        <h2>{{ "Edit Item" if edit_product else "Add Item" }}</h2>
+    <div class="card admin-section item-form-card" id="item-form">
+        <h2>{{ "Edit item" if edit_product else "Add item" }}</h2>
+        <p>{{ "Changes apply to the catalogue immediately." if edit_product else "New items appear in the catalogue once saved as active." }}</p>
         <form method="post" class="form-card compact admin-form-grid">
             {% include "_csrf_field.html" %}
             <input type="hidden" name="action" value="save_item">
@@ -79,7 +78,7 @@
                 SKU
                 <input type="text" name="sku" value="{{ edit_product.sku if edit_product else '' }}" required>
             </label>
-            <label>
+            <label class="span-all">
                 Title
                 <input type="text" name="title" value="{{ edit_product.title if edit_product else '' }}" required>
             </label>
@@ -115,7 +114,7 @@
                 Sort Order
                 <input type="number" name="sort_order" value="{{ edit_product.sort_order if edit_product else '' }}">
             </label>
-            <label>
+            <label class="span-all">
                 Image URL (primary)
                 <input type="text" name="image_url" value="{{ edit_product.image_url if edit_product else '' }}">
             </label>
@@ -135,14 +134,14 @@
                 Image URL 4
                 <input type="text" name="image_url_4" value="{{ edit_product.image_url_4 if edit_product else '' }}">
             </label>
-            <label class="checkbox-row">
+            <label class="checkbox-row span-all">
                 <input type="checkbox" name="is_active" value="1" {% if edit_product and edit_product.is_active %}checked{% endif %}>
                 Active in catalogue
             </label>
-            <div class="action-row">
-                <button type="submit" class="button">Save Item</button>
+            <div class="action-row span-all">
+                <button type="submit" class="button">{{ icon('save') }}Save item</button>
                 {% if edit_product %}
-                    <a class="button secondary" href="{{ url_for('admin_items') }}">Clear</a>
+                    <a class="button secondary" href="{{ url_for('admin_items') }}">Cancel</a>
                 {% endif %}
             </div>
         </form>
