@@ -1078,6 +1078,18 @@ def catalog(customer_id):
         subcategory_images = cached["subcategory_images"]
         sub_subcategory_map = cached["sub_subcategory_map"]
         sub_subcategory_images = cached["sub_subcategory_images"]
+        # A level shows photo cards only where at least one option in it has
+        # a photo; otherwise compact name chips (no rows of big letter tiles).
+        card_subcategory_parents = {
+            category
+            for category, subs in subcategory_map.items()
+            if any(subcategory_images.get(sub) for sub in subs)
+        }
+        card_type_parents = {
+            subcategory
+            for subcategory, subsubs in sub_subcategory_map.items()
+            if any(sub_subcategory_images.get(sub_sub) for sub_sub in subsubs)
+        }
         salesman_id = session.get("user", {}).get("id")
         price_overrides = get_salesman_price_overrides(conn, salesman_id)
         products_json = []
@@ -1147,6 +1159,8 @@ def catalog(customer_id):
         subcategory_images=subcategory_images,
         sub_subcategory_map=sub_subcategory_map,
         sub_subcategory_images=sub_subcategory_images,
+        card_subcategory_parents=card_subcategory_parents,
+        card_type_parents=card_type_parents,
         products_json=products_json,
         view_setting=view_setting,
         draft=draft,

@@ -229,6 +229,13 @@ textarea {
     color: inherit;
 }
 
+/* A dropdown sizes itself to its longest option; never wider than its box. */
+input,
+select,
+textarea {
+    max-width: 100%;
+}
+
 button {
     cursor: pointer;
 }
@@ -268,6 +275,9 @@ body.no-scroll {
     max-width: 1240px;
     margin: 0 auto;
     padding: 0 16px calc(var(--tabbar-h) + var(--safe-bottom) + 28px);
+    /* Safety net: nothing may make the page itself scroll sideways on a
+       phone. (clip, unlike hidden, keeps sticky headers working.) */
+    overflow-x: clip;
 }
 
 .no-tabbar .page {
@@ -1744,6 +1754,7 @@ body.no-scroll {
 /* Tables */
 .table-scroll,
 .table-wrap {
+    position: relative;
     width: 100%;
     overflow-x: auto;
     border: 1px solid var(--border);
@@ -2025,6 +2036,8 @@ dialog.modal[open] {
 
 .sr-only {
     position: absolute;
+    /* Pinned to the left so a label at the end of a wide row can't stretch the page. */
+    left: 0;
     width: 1px;
     height: 1px;
     padding: 0;
@@ -3062,8 +3075,15 @@ input[type="search"]::-webkit-search-cancel-button {
 
 .catalog-filters {
     display: grid;
+    /* minmax(0, …): a long row of cards must scroll inside itself, never
+       stretch the column (which made the whole page scroll sideways). */
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     margin-bottom: 14px;
+}
+
+.filter-row {
+    min-width: 0;
 }
 
 .focus-mode .catalog-filters {
@@ -3258,6 +3278,17 @@ input[type="search"]::-webkit-search-cancel-button {
     font-size: 26px;
 }
 
+/* Options without photos: compact name chips in the same swipeable rail. */
+.cat-rail .chip {
+    scroll-snap-align: start;
+}
+
+.subcategory-scroll .chip {
+    height: 38px;
+    padding: 0 16px;
+    font-size: 14px;
+}
+
 @media (hover: hover) {
     .cat-card:hover {
         border-color: var(--border-strong);
@@ -3293,42 +3324,48 @@ input[type="search"]::-webkit-search-cancel-button {
     }
 }
 
+/* Phones: two tidy rows — [In stock | Sort] over [count | view] — so
+   nothing is pushed off a 320–375px screen. Wider: one row. */
 .catalog-toolbar {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+        "stock sort"
+        "count view";
     align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
     gap: 8px 12px;
     padding-top: 4px;
 }
 
 .result-count {
-    order: 2;
-    flex-basis: 100%;
+    grid-area: count;
+    min-width: 0;
     color: var(--muted);
     font-size: 12.5px;
     font-weight: 500;
 }
 
-.toolbar-controls {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex: 1;
+.catalog-toolbar .stock-switch {
+    grid-area: stock;
     gap: 8px;
+    font-size: 13.5px;
+    white-space: nowrap;
 }
 
-.toolbar-controls .switch {
-    gap: 8px;
-    font-size: 13px;
-    white-space: nowrap;
+.catalog-toolbar .select-compact {
+    grid-area: sort;
+    justify-self: end;
+}
+
+.catalog-toolbar .view-toggle {
+    grid-area: view;
+    justify-self: end;
 }
 
 .select-compact {
     position: relative;
     display: inline-flex;
     align-items: center;
-    margin-left: auto;
 }
 
 .select-compact > .icon {
@@ -3369,18 +3406,9 @@ input[type="search"]::-webkit-search-cancel-button {
 }
 
 @media (min-width: 640px) {
-    .result-count {
-        order: 0;
-        flex-basis: auto;
-    }
-
-    .toolbar-controls {
-        flex: 0 1 auto;
-        justify-content: flex-end;
-    }
-
-    .select-compact {
-        margin-left: 0;
+    .catalog-toolbar {
+        grid-template-columns: minmax(0, 1fr) auto auto auto;
+        grid-template-areas: "count stock sort view";
     }
 }
 
@@ -3775,7 +3803,8 @@ input[type="search"]::-webkit-search-cancel-button {
 
 /* Sticky cart bar */
 .catalog-page .page {
-    padding-bottom: calc(112px + var(--safe-bottom));
+    /* Room for the cart bar, even when it wraps onto two lines. */
+    padding-bottom: calc(128px + var(--safe-bottom));
 }
 
 .cart-bar {
@@ -3803,17 +3832,19 @@ input[type="search"]::-webkit-search-cancel-button {
 
 .cart-bar-inner {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 8px 10px;
     max-width: 1600px;
     margin: 0 auto;
 }
 
 .cart-bar .totals {
     display: flex;
-    flex: 1;
+    /* Never squeezed under the buttons: if a big total can't fit, the
+       buttons move to a second line instead of overlapping it. */
+    flex: 1 0 auto;
     flex-direction: column;
-    min-width: 0;
 }
 
 .cart-total {
@@ -3834,10 +3865,11 @@ input[type="search"]::-webkit-search-cancel-button {
     display: flex;
     align-items: center;
     gap: 6px;
+    margin-left: auto;
 }
 
 .footer-actions .icon-button {
-    width: 44px;
+    width: 42px;
     height: 44px;
     color: var(--muted);
 }
@@ -3848,7 +3880,7 @@ input[type="search"]::-webkit-search-cancel-button {
 }
 
 .footer-actions .save-draft {
-    width: 44px;
+    width: 42px;
     padding: 0;
 }
 
@@ -3858,6 +3890,21 @@ input[type="search"]::-webkit-search-cancel-button {
 
 #place-order-btn {
     padding: 0 16px;
+}
+
+/* "Review →" on phones, "Review order →" where there is room. */
+#place-order-btn .label-long {
+    display: none;
+}
+
+@media (min-width: 400px) {
+    #place-order-btn .label-long {
+        display: inline;
+    }
+
+    #place-order-btn .label-short {
+        display: none;
+    }
 }
 
 @media (min-width: 560px) {
@@ -5389,6 +5436,7 @@ dialog.modal.modal-confirm {
 /* Desktop: a real table */
 @media (min-width: 1024px) {
     .orders-table {
+        position: relative;
         overflow-x: auto;
     }
 
@@ -6619,6 +6667,7 @@ dialog.modal.modal-confirm {
 .admin-search select {
     flex: 0 1 auto;
     width: auto;
+    min-width: 0;
 }
 
 .admin-meta {
@@ -7210,5 +7259,48 @@ dialog.modal.modal-confirm {
 
     details.filter-panel::details-content {
         transition: none !important;
+    }
+}
+
+/* ==========================================================================
+   9. Touch and scrolling
+   ========================================================================== */
+
+/* iPhone Safari zooms into any field whose text is under 16px, and the page
+   then pans sideways. Fields stay at 16px on phones and tablets. */
+@media (max-width: 1023px), (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+    select,
+    textarea {
+        font-size: 16px !important;
+    }
+}
+
+/* Scrolling inside a panel stays inside it instead of carrying on into the
+   page behind; sideways swipes on rows and tables stay in that row. */
+.sheet,
+.notification-list,
+.modal-surface,
+.sidebar {
+    overscroll-behavior: contain;
+}
+
+.chip-row,
+.segmented,
+.table-scroll,
+.table-wrap,
+.pdp-thumbnails,
+.admin-tabs,
+.orders-table {
+    overscroll-behavior-x: contain;
+}
+
+/* The page behind a dialog, the More sheet or the photo viewer keeps still. */
+@media (max-width: 1023px) {
+    html:has(dialog.modal[open]),
+    html:has(.modal.is-open),
+    html:has(body.menu-open),
+    html:has(.pdp-fullscreen:not([hidden])) {
+        overflow: hidden;
     }
 }

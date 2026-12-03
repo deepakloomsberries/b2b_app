@@ -26,6 +26,24 @@
         true
     );
 
+    /* ---- Enter in a quantity or price box only confirms that box ----
+       Otherwise the browser "submits" the surrounding order form: in the
+       catalog that jumps to Review, on Review it opens the quotation. */
+    document.addEventListener(
+        'keydown',
+        (event) => {
+            if (event.key !== 'Enter' || event.isComposing) {
+                return;
+            }
+            const field = event.target;
+            if (field instanceof HTMLInputElement && field.matches('.qty-input, .price-input')) {
+                event.preventDefault();
+                field.blur(); // commits the value (change event) and closes the phone keyboard
+            }
+        },
+        true
+    );
+
     /* ---- Top progress bar while the next page loads ---- */
     let progressTimer = null;
     const startProgress = () => {

@@ -31,6 +31,8 @@ const focusToggle = document.getElementById('toggle-focus');
 
 const totalSkusEl = document.getElementById('total-skus');
 const totalQtyEl = document.getElementById('total-qty');
+const totalSkusLabel = document.getElementById('total-skus-label');
+const totalQtyLabel = document.getElementById('total-qty-label');
 const totalAmountEl = document.getElementById('total-amount');
 const placeOrderBtn = document.getElementById('place-order-btn');
 const saveDraftBtn = document.getElementById('save-draft-btn');
@@ -599,6 +601,12 @@ const updateTotals = () => {
     const totalAmount = skus.reduce((sum, sku) => sum + priceForSku(sku) * cart[sku], 0);
     totalSkusEl.textContent = skus.length;
     totalQtyEl.textContent = totalQty;
+    if (totalSkusLabel) {
+        totalSkusLabel.textContent = skus.length === 1 ? 'SKU' : 'SKUs';
+    }
+    if (totalQtyLabel) {
+        totalQtyLabel.textContent = totalQty === 1 ? 'unit' : 'units';
+    }
     totalAmountEl.textContent = formatMoney(totalAmount);
     [cartCount, pdpCartCount].forEach((badge) => {
         if (badge) {
