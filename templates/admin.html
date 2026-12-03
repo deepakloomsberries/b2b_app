@@ -5,350 +5,479 @@
 {% block body_class %}admin-page{% endblock %}
 {% block page_class %}page-wide{% endblock %}
 
+{% macro csrf() %}{% include "_csrf_field.html" %}{% endmacro %}
+
+{% macro back_to(section) %}<input type="hidden" name="return_section" value="{{ section }}">{% endmacro %}
+
+{# A row of radio buttons styled as a segmented control. #}
+{% macro choice_group(name, options, current, label) -%}
+<div class="choice-group" role="radiogroup" aria-label="{{ label }}">
+    {% for value, text in options %}
+        <label class="choice"><input type="radio" name="{{ name }}" value="{{ value }}" {% if current == value %}checked{% endif %}><span>{{ text }}</span></label>
+    {% endfor %}
+</div>
+{%- endmacro %}
+
+{# An on/off setting: label and hint on the left, switch on the right. #}
+{% macro switch_row(name, checked, label, hint=None) -%}
+<label class="switch-row">
+    <span class="switch-row-text">
+        <strong>{{ label }}</strong>
+        {% if hint %}<small>{{ hint }}</small>{% endif %}
+    </span>
+    <span class="switch"><input type="checkbox" name="{{ name }}" value="on" {% if checked %}checked{% endif %}></span>
+</label>
+{%- endmacro %}
+
+{% macro picture_tile(level, name, image_url, fallback, parent, count, field_prefix, hidden_fields) -%}
+<article class="picture-tile" data-name="{{ (name ~ ' ' ~ (parent or ''))|lower }}">
+    <div class="picture-thumb">
+        {% if image_url %}
+            <img src="{{ image_url }}" alt="" loading="lazy" decoding="async">
+        {% elif fallback %}
+            <img src="{{ fallback }}" alt="" loading="lazy" decoding="async" class="is-fallback">
+            <span class="picture-flag">Product photo</span>
+        {% else %}
+            <span class="picture-empty">{{ icon('image') }}</span>
+        {% endif %}
+    </div>
+    <div class="picture-body">
+        <strong class="picture-name">{{ name }}</strong>
+        <span class="picture-meta">
+            {% if parent %}{{ parent }} · {% endif %}{% if count %}{{ count }} product{{ '' if count == 1 else 's' }}{% else %}Not in catalogue{% endif %}
+        </span>
+    </div>
+    <details class="picture-edit">
+        <summary class="button small secondary">{{ icon('pencil') }}<span>{{ 'Change' if image_url else 'Add picture' }}</span></summary>
+        <form method="post" enctype="multipart/form-data" class="picture-form">
+            {{ csrf() }}{{ back_to('images') }}
+            <input type="hidden" name="action" value="add_{{ field_prefix }}_image">
+            {% for field, value in hidden_fields %}<input type="hidden" name="{{ field }}" value="{{ value or '' }}">{% endfor %}
+            <label class="file-drop small">
+                {{ icon('upload') }}
+                <span class="file-drop-text">Upload a picture</span>
+                <input type="file" name="{{ field_prefix }}_image_file" accept="image/jpeg,image/png,image/webp,image/gif">
+            </label>
+            <label class="field">
+                <span class="field-label">…or paste a link</span>
+                <input type="text" name="{{ field_prefix }}_image_url" placeholder="https://…" inputmode="url" autocapitalize="none" spellcheck="false">
+            </label>
+            <button type="submit" class="button small">Save picture</button>
+        </form>
+        {% if image_url %}
+            <form method="post" data-confirm="Remove the picture for {{ name }}?">
+                {{ csrf() }}{{ back_to('images') }}
+                <input type="hidden" name="action" value="delete_{{ field_prefix }}_image">
+                <input type="hidden" name="{{ field_prefix }}_name" value="{{ name }}">
+                <button type="submit" class="button small ghost danger-text">{{ icon('trash') }}<span>Remove picture</span></button>
+            </form>
+        {% endif %}
+    </details>
+</article>
+{%- endmacro %}
+
 {% block content %}
-{% call page_header('Admin', subtitle='Catalogue, pricing, users and app settings.', back=url_for('home')) %}
+{% set role_names = {'user': 'Salesman', 'warehouse': 'Warehouse', 'admin': 'Admin'} %}
+{% set currency = settings.currency_symbol %}
+{% call page_header('Admin', subtitle='Catalogue, team and app settings in one place.', back=url_for('home')) %}
     <a class="button small secondary header-button" href="{{ url_for('admin_items') }}">{{ icon('package') }}<span>Item management</span></a>
 {% endcall %}
 
-<p class="admin-note">{{ icon('lock') }}<span>Internal use only — changes here apply to every user.</span></p>
+<div class="admin-layout">
+    <nav class="admin-nav" aria-label="Admin sections">
+        <div class="admin-nav-group">
+            <button class="admin-tab" type="button" data-tab="overview" aria-controls="admin-panel-overview">{{ icon('grid') }}<span>Overview</span></button>
+        </div>
+        <div class="admin-nav-group">
+            <span class="admin-nav-label">Catalogue</span>
+            <button class="admin-tab" type="button" data-tab="catalogue" aria-controls="admin-panel-catalogue">{{ icon('upload') }}<span>Catalogue</span></button>
+            <button class="admin-tab" type="button" data-tab="images" aria-controls="admin-panel-images">{{ icon('image') }}<span>Pictures</span></button>
+            <button class="admin-tab" type="button" data-tab="products" aria-controls="admin-panel-products">{{ icon('package') }}<span>Products</span></button>
+        </div>
+        <div class="admin-nav-group">
+            <span class="admin-nav-label">Sales</span>
+            <button class="admin-tab" type="button" data-tab="pricing" aria-controls="admin-panel-pricing">{{ icon('tag') }}<span>Salesman pricing</span></button>
+            <button class="admin-tab" type="button" data-tab="customers" aria-controls="admin-panel-customers">{{ icon('store') }}<span>Buyers</span></button>
+            <button class="admin-tab" type="button" data-tab="insights" aria-controls="admin-panel-insights">{{ icon('chart') }}<span>Insights</span></button>
+        </div>
+        <div class="admin-nav-group">
+            <span class="admin-nav-label">Team</span>
+            <button class="admin-tab" type="button" data-tab="users" aria-controls="admin-panel-users">{{ icon('users') }}<span>Users</span></button>
+            <button class="admin-tab" type="button" data-tab="notifications" aria-controls="admin-panel-notifications">{{ icon('bell') }}<span>Notifications</span></button>
+            <button class="admin-tab" type="button" data-tab="audit" aria-controls="admin-panel-audit">{{ icon('audit') }}<span>Activity log</span></button>
+        </div>
+        <div class="admin-nav-group">
+            <span class="admin-nav-label">App</span>
+            <button class="admin-tab" type="button" data-tab="settings" aria-controls="admin-panel-settings">{{ icon('settings') }}<span>Settings</span></button>
+        </div>
+        <p class="admin-nav-note">{{ icon('lock') }}<span>Changes here apply to every user.</span></p>
+    </nav>
 
-{% if message %}
-    <div class="alert alert-success" role="status">{{ icon('check-circle') }}<span>{{ message }}</span></div>
-{% endif %}
-{% if warning %}
-    <div class="alert alert-error" role="alert">{{ icon('alert') }}<span>{{ warning }}</span></div>
-{% endif %}
+    <div class="admin-panels">
 
-<div class="admin-tabs" role="tablist" aria-label="Admin sections">
-    <button class="admin-tab" type="button" role="tab" data-tab="catalogue" aria-controls="admin-panel-catalogue">{{ icon('upload') }}<span>Catalogue</span></button>
-    <button class="admin-tab" type="button" role="tab" data-tab="images" aria-controls="admin-panel-images">{{ icon('image') }}<span>Images</span></button>
-    <button class="admin-tab" type="button" role="tab" data-tab="products" aria-controls="admin-panel-products">{{ icon('package') }}<span>Products</span></button>
-    <button class="admin-tab" type="button" role="tab" data-tab="pricing" aria-controls="admin-panel-pricing">{{ icon('tag') }}<span>Pricing</span></button>
-    <button class="admin-tab" type="button" role="tab" data-tab="users" aria-controls="admin-panel-users">{{ icon('users') }}<span>Users</span></button>
-    <button class="admin-tab" type="button" role="tab" data-tab="notifications" aria-controls="admin-panel-notifications">{{ icon('bell') }}<span>Notifications</span></button>
-    <button class="admin-tab" type="button" role="tab" data-tab="customers" aria-controls="admin-panel-customers">{{ icon('store') }}<span>Customers</span></button>
-    <button class="admin-tab" type="button" role="tab" data-tab="insights" aria-controls="admin-panel-insights">{{ icon('chart') }}<span>Insights</span></button>
-    <button class="admin-tab" type="button" role="tab" data-tab="audit" aria-controls="admin-panel-audit">{{ icon('audit') }}<span>Audit log</span></button>
-    <button class="admin-tab" type="button" role="tab" data-tab="settings" aria-controls="admin-panel-settings">{{ icon('settings') }}<span>Settings</span></button>
-</div>
+{# ======================================================================= Overview #}
+<section class="admin-tab-panel" id="admin-panel-overview" data-tab="overview" aria-label="Overview">
+    <div class="admin-panel-head">
+        <h2>Overview</h2>
+        <p>How the app is running today.</p>
+    </div>
 
-<div class="admin-tab-panel" id="admin-panel-catalogue" role="tabpanel" data-tab="catalogue">
-    <div class="admin-grid">
-        <div class="card admin-section admin-section-wide">
-            <h2>Upload catalogue (CSV / Excel)</h2>
-            <p>Add or update products in bulk. Expected columns:</p>
-            <div class="code-block">sku, title, price, cash_price, credit_price, category, subcategory, sub_subcategory, mfr_no, sort_order, image_url, image_url_1, image_url_2, image_url_3, image_url_4, category_image_url, subcategory_image_url, sub_subcategory_image_url</div>
-            <div class="admin-actions">
-                <a class="button secondary small" href="{{ url_for('download_catalogue') }}" data-no-progress>{{ icon('download') }}Current catalogue</a>
-                <a class="button secondary small" href="{{ url_for('download_catalogue_sample') }}" data-no-progress>{{ icon('download') }}Sample file</a>
-            </div>
-            <form method="post" enctype="multipart/form-data" id="catalogue-upload-form">
-                {% include "_csrf_field.html" %}
-                <input type="hidden" name="action" value="upload_catalogue">
-                <label>
-                    Upload mode
-                    <select name="upload_mode" id="upload-mode-select">
-                        <option value="upsert" selected>Add / update by SKU (safe) — only touches SKUs in this file</option>
-                        <option value="replace">Replace ALL products — deletes every product not in this file</option>
-                    </select>
-                </label>
-                <div class="warning-banner" id="replace-mode-warning" hidden>
+    {% if not overview.credentials_ok or overview.failed_exports %}
+        <div class="admin-alerts">
+            {% if not overview.credentials_ok %}
+                <div class="admin-alert is-warning">
                     {{ icon('alert') }}
-                    <span>"Replace ALL products" deletes every existing product that is not in the file you upload,
-                    including their images and stock links. Use "Add / update by SKU" to add a new item without
-                    affecting the rest of your catalogue.</span>
+                    <div>
+                        <strong>Google Sheets isn't connected</strong>
+                        <span>Stock sync and sending orders to the sheet are off until the service-account file is on the server (GOOGLE_SERVICE_ACCOUNT_JSON in .env) and both sheets are shared with it. Orders are still saved in the app.</span>
+                    </div>
                 </div>
-                <input type="file" name="catalogue_csv" accept=".csv,.xlsx" required>
-                <button type="submit" class="button">{{ icon('upload') }}Upload catalogue</button>
-            </form>
-            <script>
-                (() => {
-                    const form = document.getElementById('catalogue-upload-form');
-                    const modeSelect = document.getElementById('upload-mode-select');
-                    const warning = document.getElementById('replace-mode-warning');
-                    const toggleWarning = () => {
-                        if (warning) {
-                            warning.hidden = modeSelect.value !== 'replace';
-                        }
-                    };
-                    modeSelect?.addEventListener('change', toggleWarning);
-                    toggleWarning();
-                    form?.addEventListener('submit', (event) => {
-                        if (modeSelect.value === 'replace') {
-                            const confirmed = window.confirm(
-                                'This will DELETE every product not in this file, including images and stock links. ' +
-                                'This cannot be undone. Are you sure you want to replace the entire catalogue?'
-                            );
-                            if (!confirmed) {
-                                event.preventDefault();
-                            }
-                        }
-                    });
-                })();
-            </script>
-        </div>
-        <div class="card admin-section">
-            <h2>Quick Actions</h2>
-            <ul class="admin-quick-actions">
-                <li class="admin-quick-action">
+            {% endif %}
+            {% if overview.failed_exports %}
+                <div class="admin-alert is-danger">
+                    {{ icon('alert') }}
                     <div>
-                        <div class="title">Stock Sync</div>
-                        <div class="meta">Pull the latest quantities from Google Sheets.</div>
+                        <strong>{{ overview.failed_exports }} order{{ '' if overview.failed_exports == 1 else 's' }} didn't reach the Google Sheet</strong>
+                        <span>They are safe in the app. Try sending them again.</span>
                     </div>
-                    <form method="post" class="inline-form">
-                        {% include "_csrf_field.html" %}
-                        <input type="hidden" name="action" value="sync_stock">
-                        <button type="submit" class="button secondary small">Sync Now</button>
-                    </form>
-                </li>
-                <li class="admin-quick-action">
-                    <div>
-                        <div class="title">Export Failed Orders</div>
-                        <div class="meta">Retry orders that failed to export to Sheets.</div>
-                    </div>
-                    <form method="post" class="inline-form">
-                        {% include "_csrf_field.html" %}
+                    <form method="post">
+                        {{ csrf() }}{{ back_to('overview') }}
                         <input type="hidden" name="action" value="retry_exports">
-                        <button type="submit" class="button secondary small">Retry</button>
+                        <button type="submit" class="button small">{{ icon('refresh') }}<span>Retry now</span></button>
+                    </form>
+                </div>
+            {% endif %}
+        </div>
+    {% endif %}
+
+    <div class="admin-stats">
+        <div class="admin-stat">
+            <span class="stat-label">Products</span>
+            <span class="stat-value">{{ overview.products_total }}</span>
+            <span class="admin-stat-meta">{{ overview.products_hidden }} hidden{% if overview.products_no_photo %} · {{ overview.products_no_photo }} without a photo{% endif %}</span>
+        </div>
+        <div class="admin-stat">
+            <span class="stat-label">Buyers</span>
+            <span class="stat-value">{{ overview.buyers }}</span>
+            <span class="admin-stat-meta">in the app</span>
+        </div>
+        <div class="admin-stat">
+            <span class="stat-label">Team</span>
+            <span class="stat-value">{{ overview.users }}</span>
+            <span class="admin-stat-meta">{{ overview.role_counts.get('user', 0) }} sales · {{ overview.role_counts.get('warehouse', 0) }} warehouse · {{ overview.role_counts.get('admin', 0) }} admin</span>
+        </div>
+        <div class="admin-stat">
+            <span class="stat-label">Orders this month</span>
+            <span class="stat-value">{{ overview.orders_month }}</span>
+            <span class="admin-stat-meta">{{ currency }} {{ overview.revenue_month|money }}</span>
+        </div>
+    </div>
+
+    <div class="admin-overview-grid">
+        <div class="panel">
+            <div class="panel-header"><div><h3>Quick actions</h3></div></div>
+            <ul class="action-list">
+                <li>
+                    <span class="action-list-icon">{{ icon('refresh') }}</span>
+                    <span class="action-list-text"><strong>Sync stock now</strong><small>Pull the latest quantities from Google Sheets.</small></span>
+                    <form method="post">
+                        {{ csrf() }}{{ back_to('overview') }}
+                        <input type="hidden" name="action" value="sync_stock">
+                        <button type="submit" class="button small secondary">Sync</button>
                     </form>
                 </li>
-                <li class="admin-quick-action">
-                    <div>
-                        <div class="title">Catalogue View</div>
-                        <div class="meta">Shared grid/list view for browsing products: <strong>{{ view_setting }}</strong></div>
-                    </div>
-                    <a class="button secondary small" href="{{ url_for('admin_items') }}">Manage Items</a>
+                <li>
+                    <span class="action-list-icon">{{ icon('upload') }}</span>
+                    <span class="action-list-text"><strong>Upload catalogue</strong><small>Add or update products from a CSV or Excel file.</small></span>
+                    <a class="button small secondary" href="#catalogue">Open</a>
+                </li>
+                <li>
+                    <span class="action-list-icon">{{ icon('image') }}</span>
+                    <span class="action-list-text"><strong>Category pictures</strong><small>Upload the photos on the category cards.</small></span>
+                    <a class="button small secondary" href="#images">Open</a>
+                </li>
+                <li>
+                    <span class="action-list-icon">{{ icon('user-plus') }}</span>
+                    <span class="action-list-text"><strong>Add a user</strong><small>Give a salesman or warehouse member access.</small></span>
+                    <a class="button small secondary" href="#users">Open</a>
+                </li>
+                <li>
+                    <span class="action-list-icon">{{ icon('bell') }}</span>
+                    <span class="action-list-text"><strong>Send a notification</strong><small>Tell the team about new stock or prices.</small></span>
+                    <a class="button small secondary" href="#notifications">Open</a>
                 </li>
             </ul>
         </div>
-        <div class="card admin-section">
-            <h2>Stock Adjustment</h2>
-            <p>Manually set stock for a SKU.</p>
-            <form method="post" class="pricing-form admin-inline-form">
-                {% include "_csrf_field.html" %}
-                <input type="hidden" name="action" value="adjust_stock">
-                <label class="admin-inline-label">
-                    SKU
-                    <input type="text" name="stock_sku" required>
-                </label>
-                <label class="admin-inline-label">
-                    Stock Qty
-                    <input type="number" name="stock_qty" required>
-                </label>
-                <button type="submit" class="button secondary">Update Stock</button>
-            </form>
+
+        <div class="panel">
+            <div class="panel-header"><div><h3>System status</h3></div></div>
+            <ul class="status-list">
+                <li>
+                    <span class="status-led {{ 'ok' if overview.credentials_ok else 'bad' }}"></span>
+                    <span>Google Sheets connection</span>
+                    <strong>{{ 'Connected' if overview.credentials_ok else 'Not connected' }}</strong>
+                </li>
+                <li>
+                    <span class="status-led {{ 'ok' if overview.stock_sheet else 'off' }}"></span>
+                    <span>Stock sheet</span>
+                    <strong>{{ 'Set' if overview.stock_sheet else 'Not set' }}</strong>
+                </li>
+                <li>
+                    <span class="status-led {{ 'ok' if overview.orders_sheet else 'off' }}"></span>
+                    <span>Orders sheet</span>
+                    <strong>{{ 'Set' if overview.orders_sheet else 'Not set' }}</strong>
+                </li>
+                <li>
+                    <span class="status-led {{ 'ok' if overview.last_stock_sync else 'off' }}"></span>
+                    <span>Last stock sync</span>
+                    <strong>{{ overview.last_stock_sync|format_dt if overview.last_stock_sync else 'Never' }}</strong>
+                </li>
+                <li>
+                    <span class="status-led {{ 'bad' if overview.failed_exports else 'ok' }}"></span>
+                    <span>Orders not in the sheet</span>
+                    <strong>{{ overview.failed_exports }}</strong>
+                </li>
+            </ul>
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <div><h3>Pictures</h3></div>
+                <a class="button small ghost" href="#images">Manage</a>
+            </div>
+            <ul class="status-list">
+                {% for label, key in [('Categories', 'categories'), ('Subcategories', 'subcategories'), ('Types', 'types')] %}
+                    {% set have, total = picture_stats[key] %}
+                    <li>
+                        <span class="meter" style="--fill: {{ (have / total * 100)|round|int if total else 0 }}%"></span>
+                        <span>{{ label }}</span>
+                        <strong>{{ have }} of {{ total }}</strong>
+                    </li>
+                {% endfor %}
+            </ul>
+            {% if settings.photo_fallback != 'off' %}
+                <p class="panel-note">{{ 'Subcategories' if settings.photo_fallback == 'subcategories' else 'Subcategories and types' }} without a picture show one of their product photos.</p>
+            {% endif %}
+        </div>
+
+        {% set open_steps = setup_steps|rejectattr('done')|list %}
+        {% if open_steps %}
+            <div class="panel">
+                <div class="panel-header"><div><h3>Finish setting up</h3><p>{{ setup_steps|length - open_steps|length }} of {{ setup_steps|length }} done</p></div></div>
+                <ul class="setup-list">
+                    {% for step in setup_steps %}
+                        <li class="{{ 'is-done' if step.done else '' }}">
+                            <span class="setup-check">{{ icon('check') }}</span>
+                            {% if step.done %}<span>{{ step.label }}</span>{% else %}<a href="{{ step.href }}">{{ step.label }}</a>{% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        {% endif %}
+
+        <div class="panel admin-span-2">
+            <div class="panel-header">
+                <div><h3>Recent activity</h3></div>
+                <a class="button small ghost" href="#audit">See all</a>
+            </div>
+            {% if audit_logs %}
+                <ul class="activity-feed">
+                    {% for log in audit_logs[:6] %}
+                        <li>
+                            <span class="activity-who">{{ log.actor|initials }}</span>
+                            <span class="activity-what"><strong>{{ log.actor }}</strong> {{ log.action|replace('_', ' ') }}</span>
+                            <time>{{ log.created_at|format_dt }}</time>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p class="panel-note">Nothing yet.</p>
+            {% endif %}
         </div>
     </div>
-</div>
+</section>
 
-<div class="admin-tab-panel" id="admin-panel-images" role="tabpanel" data-tab="images">
+{# ======================================================================= Catalogue #}
+<section class="admin-tab-panel" id="admin-panel-catalogue" data-tab="catalogue" aria-label="Catalogue">
+    <div class="admin-panel-head">
+        <h2>Catalogue</h2>
+        <p>Add or update products in bulk and keep stock in step with Google Sheets.</p>
+    </div>
     <div class="admin-grid">
-        <div class="card admin-section">
-            <h2>Category Images</h2>
-            <p>Recommended size: 200x200 px.</p>
-            <form method="post" class="form-card compact">
-                {% include "_csrf_field.html" %}
-                <input type="hidden" name="action" value="add_category_image">
-                <label>
-                    Category
-                    <select name="category_name" required>
-                        <option value="">Select category</option>
-                        {% for category in categories %}
-                            <option value="{{ category.name }}">{{ category.name }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <label>
-                    Image URL
-                    <input type="text" name="category_image_url" placeholder="https://...">
-                </label>
-                <button type="submit" class="button secondary">Save</button>
-            </form>
-            <ul class="admin-list">
-                {% for category in categories %}
-                    <li class="admin-list-item">
-                        {% if category.image_url %}
-                            <img src="{{ category.image_url }}" alt="{{ category.name }}" loading="lazy" decoding="async">
-                        {% endif %}
-                        <div>
-                            <div class="title">{{ category.name }}</div>
-                            <div class="meta">{{ category.image_url or "No image" }}</div>
+        <div class="panel admin-span-2">
+            <div class="panel-header">
+                <div><h3>Upload catalogue</h3><p>CSV or Excel. Products are matched by SKU.</p></div>
+            </div>
+            <div class="panel-body">
+                <div class="admin-downloads">
+                    <a class="button secondary small" href="{{ url_for('download_catalogue') }}" data-no-progress>{{ icon('download') }}<span>Current catalogue</span></a>
+                    <a class="button secondary small" href="{{ url_for('download_catalogue_sample') }}" data-no-progress>{{ icon('download') }}<span>Sample file</span></a>
+                </div>
+                <form method="post" enctype="multipart/form-data" id="catalogue-upload-form" class="admin-form">
+                    {{ csrf() }}{{ back_to('catalogue') }}
+                    <input type="hidden" name="action" value="upload_catalogue">
+                    <label class="field">
+                        <span class="field-label">Upload mode</span>
+                        <select name="upload_mode" id="upload-mode-select">
+                            <option value="upsert" selected>Add / update by SKU (safe) — only touches SKUs in this file</option>
+                            <option value="replace">Replace ALL products — deletes every product not in this file</option>
+                        </select>
+                    </label>
+                    <div class="warning-banner" id="replace-mode-warning" hidden>
+                        {{ icon('alert') }}
+                        <span>"Replace ALL products" deletes every existing product that is not in the file you upload,
+                        including their images and stock links. Use "Add / update by SKU" to add a new item without
+                        affecting the rest of your catalogue.</span>
+                    </div>
+                    <label class="file-drop">
+                        {{ icon('upload') }}
+                        <span class="file-drop-text">Choose a CSV or Excel file</span>
+                        <input type="file" name="catalogue_csv" accept=".csv,.xlsx" required>
+                    </label>
+                    <details class="admin-columns">
+                        <summary>{{ icon('chevron-down', 'summary-chevron') }}Columns the file can have</summary>
+                        <div class="column-chips">
+                            {% for column in ['sku', 'title', 'price'] %}<code class="is-required">{{ column }}</code>{% endfor %}
+                            {% for column in ['cash_price', 'credit_price', 'category', 'subcategory', 'sub_subcategory', 'mfr_no', 'sort_order', 'image_url', 'image_url_1', 'image_url_2', 'image_url_3', 'image_url_4', 'category_image_url', 'subcategory_image_url', 'sub_subcategory_image_url'] %}<code>{{ column }}</code>{% endfor %}
                         </div>
-                        {% if category.image_url %}
-                            <div class="admin-item-actions">
-                                <form method="post" class="inline-form" data-confirm="Remove the image for {{ category.name }}?">
-                                    {% include "_csrf_field.html" %}
-                                    <input type="hidden" name="action" value="delete_category_image">
-                                    <input type="hidden" name="category_name" value="{{ category.name }}">
-                                    <button type="submit" class="button small danger">Remove</button>
-                                </form>
-                            </div>
-                        {% endif %}
-                    </li>
-                {% endfor %}
-            </ul>
+                        <p class="panel-note">Dark columns are required. Picture columns take a link to the photo.</p>
+                    </details>
+                    <div class="admin-form-actions">
+                        <button type="submit" class="button">{{ icon('upload') }}<span>Upload catalogue</span></button>
+                    </div>
+                </form>
+            </div>
         </div>
-        <div class="card admin-section">
-            <h2>Subcategory Images</h2>
-            <p>Recommended size: 200x200 px.</p>
-            <form method="post" class="form-card compact">
-                {% include "_csrf_field.html" %}
-                <input type="hidden" name="action" value="add_subcategory_image">
-                <label>
-                    Subcategory
-                    <select name="subcategory_name" required>
-                        <option value="">Select subcategory</option>
-                        {% for subcategory in subcategories %}
-                            <option value="{{ subcategory.name }}">{{ subcategory.name }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <label>
-                    Parent Category (optional)
-                    <select name="subcategory_category">
-                        <option value="">Select category</option>
-                        {% for category in categories %}
-                            <option value="{{ category.name }}">{{ category.name }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <label>
-                    Image URL
-                    <input type="text" name="subcategory_image_url" placeholder="https://...">
-                </label>
-                <button type="submit" class="button secondary">Save</button>
-            </form>
-            <ul class="admin-list">
-                {% for subcategory in subcategories %}
-                    <li class="admin-list-item">
-                        {% if subcategory.image_url %}
-                            <img src="{{ subcategory.image_url }}" alt="{{ subcategory.name }}" loading="lazy" decoding="async">
-                        {% endif %}
-                        <div>
-                            <div class="title">{{ subcategory.name }}</div>
-                            <div class="meta">{{ subcategory.category_name or "Unassigned" }}</div>
-                            <div class="meta">{{ subcategory.image_url or "No image" }}</div>
-                        </div>
-                        {% if subcategory.image_url %}
-                            <div class="admin-item-actions">
-                                <form method="post" class="inline-form" data-confirm="Remove the image for {{ subcategory.name }}?">
-                                    {% include "_csrf_field.html" %}
-                                    <input type="hidden" name="action" value="delete_subcategory_image">
-                                    <input type="hidden" name="subcategory_name" value="{{ subcategory.name }}">
-                                    <button type="submit" class="button small danger">Remove</button>
-                                </form>
-                            </div>
-                        {% endif %}
-                    </li>
-                {% endfor %}
-            </ul>
+
+        <div class="panel">
+            <div class="panel-header"><div><h3>Stock sync</h3><p>Pull the latest quantities from Google Sheets.</p></div></div>
+            <div class="panel-body">
+                <p class="admin-kv"><span>Last synced</span><strong>{{ overview.last_stock_sync|format_dt if overview.last_stock_sync else 'Never' }}</strong></p>
+                <form method="post">
+                    {{ csrf() }}{{ back_to('catalogue') }}
+                    <input type="hidden" name="action" value="sync_stock">
+                    <button type="submit" class="button secondary">{{ icon('refresh') }}<span>Sync now</span></button>
+                </form>
+            </div>
         </div>
-        <div class="card admin-section">
-            <h2>Sub-subcategory Images</h2>
-            <p>Recommended size: 200x200 px.</p>
-            <form method="post" class="form-card compact">
-                {% include "_csrf_field.html" %}
-                <input type="hidden" name="action" value="add_sub_subcategory_image">
-                <label>
-                    Sub-subcategory
-                    <select name="sub_subcategory_name" required>
-                        <option value="">Select sub-subcategory</option>
-                        {% for sub_subcategory in sub_subcategories %}
-                            <option value="{{ sub_subcategory.name }}">{{ sub_subcategory.name }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <label>
-                    Parent Subcategory (optional)
-                    <select name="sub_subcategory_parent">
-                        <option value="">Select subcategory</option>
-                        {% for subcategory in subcategories %}
-                            <option value="{{ subcategory.name }}">{{ subcategory.name }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <label>
-                    Image URL
-                    <input type="text" name="sub_subcategory_image_url" placeholder="https://...">
-                </label>
-                <button type="submit" class="button secondary">Save</button>
-            </form>
-            <ul class="admin-list">
-                {% for sub_subcategory in sub_subcategories %}
-                    <li class="admin-list-item">
-                        {% if sub_subcategory.image_url %}
-                            <img src="{{ sub_subcategory.image_url }}" alt="{{ sub_subcategory.name }}" loading="lazy" decoding="async">
-                        {% endif %}
-                        <div>
-                            <div class="title">{{ sub_subcategory.name }}</div>
-                            <div class="meta">{{ sub_subcategory.subcategory_name or "Unassigned" }}</div>
-                            <div class="meta">{{ sub_subcategory.image_url or "No image" }}</div>
-                        </div>
-                        {% if sub_subcategory.image_url %}
-                            <div class="admin-item-actions">
-                                <form method="post" class="inline-form" data-confirm="Remove the image for {{ sub_subcategory.name }}?">
-                                    {% include "_csrf_field.html" %}
-                                    <input type="hidden" name="action" value="delete_sub_subcategory_image">
-                                    <input type="hidden" name="sub_subcategory_name" value="{{ sub_subcategory.name }}">
-                                    <button type="submit" class="button small danger">Remove</button>
-                                </form>
-                            </div>
-                        {% endif %}
-                    </li>
-                {% endfor %}
-            </ul>
+
+        <div class="panel">
+            <div class="panel-header"><div><h3>Set stock for one SKU</h3><p>For a quick correction between syncs.</p></div></div>
+            <div class="panel-body">
+                <form method="post" class="admin-inline-form">
+                    {{ csrf() }}{{ back_to('catalogue') }}
+                    <input type="hidden" name="action" value="adjust_stock">
+                    <label class="field">
+                        <span class="field-label">SKU</span>
+                        <input type="text" name="stock_sku" required autocapitalize="characters" spellcheck="false">
+                    </label>
+                    <label class="field">
+                        <span class="field-label">Stock quantity</span>
+                        <input type="number" name="stock_qty" required inputmode="numeric">
+                    </label>
+                    <button type="submit" class="button secondary">Update stock</button>
+                </form>
+            </div>
         </div>
     </div>
-</div>
+</section>
 
-<div class="admin-tab-panel" id="admin-panel-products" role="tabpanel" data-tab="products">
-    <div class="admin-grid admin-grid-single">
-        <div class="card admin-section">
-            <h2>Items Visibility</h2>
-            <p>Show or hide items in the catalogue.</p>
-            <form method="get" class="admin-search">
-                <input type="text" name="q" placeholder="Search by SKU or title" value="{{ product_query }}">
+{# ======================================================================= Pictures #}
+<section class="admin-tab-panel" id="admin-panel-images" data-tab="images" aria-label="Pictures">
+    <div class="admin-panel-head">
+        <h2>Pictures</h2>
+        <p>The photos on the category, subcategory and type cards salesmen tap. Square pictures look best (JPG, PNG or WebP, up to 3 MB).</p>
+    </div>
+    <div class="pictures-toolbar">
+        <div class="segmented picture-levels" role="group" aria-label="Level">
+            <button type="button" class="active" data-level="category">Categories <span class="count">{{ categories|length }}</span></button>
+            <button type="button" data-level="subcategory">Subcategories <span class="count">{{ subcategories|length }}</span></button>
+            <button type="button" data-level="type">Types <span class="count">{{ sub_subcategories|length }}</span></button>
+        </div>
+        <label class="input-icon pictures-search">
+            {{ icon('search') }}
+            <input type="search" id="picture-search" placeholder="Find by name" aria-label="Find a picture by name" autocomplete="off">
+        </label>
+    </div>
+    {% if settings.photo_fallback != 'off' %}
+        <p class="admin-hint">{{ icon('info') }}<span>{{ 'Subcategories' if settings.photo_fallback == 'subcategories' else 'Subcategories and types' }} without a picture use one of their product photos (marked “Product photo”). You can change this in <a href="#settings/catalogue">Settings › Catalogue display</a>.</span></p>
+    {% endif %}
+
+    <div class="picture-grid" data-level="category">
+        {% for row in categories %}
+            {{ picture_tile('category', row.name, row.image_url, None, None, level_counts.category.get(row.name, 0), 'category', [('category_name', row.name)]) }}
+        {% else %}
+            <p class="panel-note">No categories yet. They appear after you upload a catalogue.</p>
+        {% endfor %}
+    </div>
+    <div class="picture-grid" data-level="subcategory" hidden>
+        {% for row in subcategories %}
+            {{ picture_tile('subcategory', row.name, row.image_url, sub_fallback.get(row.name) if settings.photo_fallback != 'off' else None, row.category_name, level_counts.subcategory.get(row.name, 0), 'subcategory', [('subcategory_name', row.name), ('subcategory_category', row.category_name)]) }}
+        {% else %}
+            <p class="panel-note">No subcategories yet.</p>
+        {% endfor %}
+    </div>
+    <div class="picture-grid" data-level="type" hidden>
+        {% for row in sub_subcategories %}
+            {{ picture_tile('type', row.name, row.image_url, type_fallback.get(row.name) if settings.photo_fallback == 'all' else None, row.subcategory_name, level_counts.type.get(row.name, 0), 'sub_subcategory', [('sub_subcategory_name', row.name), ('sub_subcategory_parent', row.subcategory_name)]) }}
+        {% else %}
+            <p class="panel-note">No types yet.</p>
+        {% endfor %}
+    </div>
+    <p class="panel-note" id="picture-no-match" hidden>No pictures match that name.</p>
+</section>
+
+{# ======================================================================= Products #}
+<section class="admin-tab-panel" id="admin-panel-products" data-tab="products" aria-label="Products">
+    <div class="admin-panel-head">
+        <h2>Products</h2>
+        <p>Show or hide items in the catalogue, or remove them. To edit prices, names or photos use <a href="{{ url_for('admin_items') }}">Item management</a>.</p>
+    </div>
+    <div class="panel">
+        <div class="panel-body">
+            <form method="get" class="admin-search" action="{{ url_for('admin') }}#products">
+                <label class="input-icon admin-search-field">
+                    {{ icon('search') }}
+                    <input type="search" name="q" placeholder="Search by SKU or name" value="{{ product_query }}" aria-label="Search products">
+                </label>
                 <input type="hidden" name="page" value="1">
-                <select name="limit">
+                <select name="limit" aria-label="Products per page">
                     {% for option in [25, 50, 100, 200] %}
                         <option value="{{ option }}" {% if option == product_limit %}selected{% endif %}>Show {{ option }}</option>
                     {% endfor %}
                 </select>
-                <button type="submit" class="button secondary small">Search</button>
+                <button type="submit" class="button secondary">Search</button>
             </form>
             <div class="admin-meta">
-                Showing {{ products|length }} of {{ product_total }} products (page {{ product_page }})
-                {% if product_has_more %}
-                    — refine search or increase the limit to load more.
-                {% endif %}
-            </div>
-            <div class="admin-pagination">
-                {% if product_page > 1 %}
-                    <a class="button small secondary" href="{{ url_for('admin', q=product_query, limit=product_limit, page=product_page-1) }}#products">Previous</a>
-                {% endif %}
-                {% if product_has_more %}
-                    <a class="button small secondary" href="{{ url_for('admin', q=product_query, limit=product_limit, page=product_page+1) }}#products">Next</a>
-                {% endif %}
+                <span>Showing {{ products|length }} of {{ product_total }} product{{ '' if product_total == 1 else 's' }}{% if product_page > 1 %} · page {{ product_page }}{% endif %}</span>
+                <span class="admin-pagination">
+                    {% if product_page > 1 %}
+                        <a class="button small secondary" href="{{ url_for('admin', q=product_query, limit=product_limit, page=product_page-1) }}#products">{{ icon('chevron-left') }}<span>Previous</span></a>
+                    {% endif %}
+                    {% if product_has_more %}
+                        <a class="button small secondary" href="{{ url_for('admin', q=product_query, limit=product_limit, page=product_page+1) }}#products"><span>Next</span>{{ icon('chevron-right') }}</a>
+                    {% endif %}
+                </span>
             </div>
             {% if products %}
                 <div class="admin-bulk-bar">
                     <label class="admin-select-all">
-                        <input type="checkbox" id="select-all-products" {% if not products %}disabled{% endif %}>
+                        <input type="checkbox" id="select-all-products">
                         Select all on this page
                     </label>
                     <span class="admin-bulk-count" id="bulk-select-count">0 selected</span>
                     <button type="submit" form="bulk-delete-products-form" class="button small danger" id="bulk-delete-btn" disabled>
-                        Delete Selected
+                        {{ icon('trash') }}<span>Delete selected</span>
                     </button>
                 </div>
                 <form id="bulk-delete-products-form" method="post" data-confirm="Delete the selected products? This permanently removes them from the catalogue and cannot be undone.">
-                    {% include "_csrf_field.html" %}
+                    {{ csrf() }}{{ back_to('products') }}
                     <input type="hidden" name="action" value="bulk_delete_products">
                 </form>
             {% endif %}
-            <ul class="admin-list">
+            <ul class="admin-list product-admin-list">
                 {% for product in products %}
-                    <li class="admin-list-item">
+                    <li class="admin-list-item{% if not product.is_active %} is-hidden-product{% endif %}">
                         <input type="checkbox" class="admin-row-select" name="skus" value="{{ product.sku }}"
                                form="bulk-delete-products-form" aria-label="Select {{ product.title }} for bulk delete">
                         {% if product.image_url %}
@@ -356,79 +485,88 @@
                         {% else %}
                             <span class="admin-thumb-placeholder">{{ icon('image') }}</span>
                         {% endif %}
-                        <div>
+                        <div class="admin-list-main">
                             <div class="title">{{ product.title|product_title(product.sku) }}</div>
-                            <div class="meta">SKU {{ product.sku }}{% if not product.is_active %} · <span class="text-danger">Hidden from catalogue</span>{% endif %}</div>
+                            <div class="meta">SKU {{ product.sku }}
+                                {% if product.is_active %}<span class="badge green">Visible</span>{% else %}<span class="badge gray">Hidden</span>{% endif %}
+                            </div>
                         </div>
                         <form method="post" class="inline-form">
-                            {% include "_csrf_field.html" %}
+                            {{ csrf() }}{{ back_to('products') }}
                             <input type="hidden" name="action" value="toggle_product_visibility">
                             <input type="hidden" name="sku" value="{{ product.sku }}">
                             <input type="hidden" name="is_active" value="{{ 0 if product.is_active else 1 }}">
                             <button type="submit" class="button small {{ 'secondary' if product.is_active else '' }}">
-                                {{ "Hide" if product.is_active else "Show" }}
+                                {{ icon('eye-off' if product.is_active else 'eye') }}<span>{{ "Hide" if product.is_active else "Show" }}</span>
                             </button>
                         </form>
                     </li>
                 {% else %}
-                    <li class="admin-list-item">No products available.</li>
+                    <li class="admin-list-item">No products match.</li>
                 {% endfor %}
             </ul>
         </div>
     </div>
-</div>
+</section>
 
-<div class="admin-tab-panel" id="admin-panel-pricing" role="tabpanel" data-tab="pricing">
-    <div class="admin-grid admin-grid-single">
-        <div class="card admin-section">
-            <h2>Salesman-Wise Pricing</h2>
-            <p>Set a custom price per salesman for any product. Orders and quotations they create use this price instead of the standard one. Salesmen can discount further down to the floor set in Settings, but never above their assigned price.</p>
-            <form method="get" class="admin-search">
-                <select name="salesman_id" onchange="this.form.submit()">
+{# ======================================================================= Pricing #}
+<section class="admin-tab-panel" id="admin-panel-pricing" data-tab="pricing" aria-label="Salesman pricing">
+    <div class="admin-panel-head">
+        <h2>Salesman pricing</h2>
+        <p>A custom price per salesman for any product. Their orders and quotations use it instead of the standard price; they can discount further only down to the floor set in Settings.</p>
+    </div>
+    <div class="panel">
+        <div class="panel-body">
+            <form method="get" class="admin-search" action="{{ url_for('admin') }}#pricing">
+                <select name="salesman_id" onchange="this.form.submit()" aria-label="Salesman">
                     {% for salesman in salesmen %}
                         <option value="{{ salesman.id }}" {% if salesman.id == pricing_salesman_id %}selected{% endif %}>
-                            {{ salesman.name }} ({{ salesman.role }})
+                            {{ salesman.name }} ({{ role_names.get(salesman.role, salesman.role) }})
                         </option>
                     {% else %}
                         <option value="">No users yet</option>
                     {% endfor %}
                 </select>
-                <input type="text" name="psq" placeholder="Search by SKU or title" value="{{ pricing_query }}">
+                <label class="input-icon admin-search-field">
+                    {{ icon('search') }}
+                    <input type="search" name="psq" placeholder="Search by SKU or name" value="{{ pricing_query }}" aria-label="Search products">
+                </label>
                 <input type="hidden" name="pspage" value="1">
-                <button type="submit" class="button secondary small">Apply</button>
+                <button type="submit" class="button secondary">Apply</button>
             </form>
             <div class="admin-meta">
-                Showing {{ pricing_products|length }} of {{ pricing_total }} products (page {{ pricing_page }}) —
-                {{ pricing_override_count }} custom price{{ "" if pricing_override_count == 1 else "s" }} set for this salesman.
-            </div>
-            <div class="admin-pagination">
-                {% if pricing_page > 1 %}
-                    <a class="button small secondary" href="{{ url_for('admin', salesman_id=pricing_salesman_id, psq=pricing_query, pslimit=pricing_limit, pspage=pricing_page-1) }}#pricing">Previous</a>
-                {% endif %}
-                {% if pricing_has_more %}
-                    <a class="button small secondary" href="{{ url_for('admin', salesman_id=pricing_salesman_id, psq=pricing_query, pslimit=pricing_limit, pspage=pricing_page+1) }}#pricing">Next</a>
-                {% endif %}
+                <span>{{ pricing_override_count }} custom price{{ "" if pricing_override_count == 1 else "s" }} for this salesman · showing {{ pricing_products|length }} of {{ pricing_total }}</span>
+                <span class="admin-pagination">
+                    {% if pricing_page > 1 %}
+                        <a class="button small secondary" href="{{ url_for('admin', salesman_id=pricing_salesman_id, psq=pricing_query, pslimit=pricing_limit, pspage=pricing_page-1) }}#pricing">{{ icon('chevron-left') }}<span>Previous</span></a>
+                    {% endif %}
+                    {% if pricing_has_more %}
+                        <a class="button small secondary" href="{{ url_for('admin', salesman_id=pricing_salesman_id, psq=pricing_query, pslimit=pricing_limit, pspage=pricing_page+1) }}#pricing"><span>Next</span>{{ icon('chevron-right') }}</a>
+                    {% endif %}
+                </span>
             </div>
             <ul class="admin-list pricing-list">
                 {% for product in pricing_products %}
                     <li class="admin-list-item pricing-row">
-                        <div>
+                        <div class="admin-list-main">
                             <div class="title">{{ product.title|product_title(product.sku) }}</div>
-                            <div class="meta">SKU {{ product.sku }} · Standard: {{ app_settings.currency_symbol }} {{ '%.2f'|format(product.price if product.price is not none else product.price_credit or 0) }}</div>
+                            <div class="meta">SKU {{ product.sku }} · Standard {{ currency }} {{ (product.price if product.price is not none else product.price_credit or 0)|money }}
+                                {% if product.override_price is not none %}<span class="badge rose">Custom</span>{% endif %}
+                            </div>
                         </div>
                         <form method="post" class="inline-form pricing-form">
-                            {% include "_csrf_field.html" %}
+                            {{ csrf() }}{{ back_to('pricing') }}
                             <input type="hidden" name="action" value="set_salesman_price">
                             <input type="hidden" name="pricing_user_id" value="{{ pricing_salesman_id }}">
                             <input type="hidden" name="pricing_sku" value="{{ product.sku }}">
-                            <input type="number" name="pricing_price" step="0.01" min="0"
-                                   placeholder="Custom price"
+                            <input type="number" name="pricing_price" step="0.01" min="0" inputmode="decimal"
+                                   placeholder="Custom price" aria-label="Custom price for {{ product.sku }}"
                                    value="{{ '%.2f'|format(product.override_price) if product.override_price is not none else '' }}">
                             <button type="submit" class="button small">Save</button>
                         </form>
                         {% if product.override_price is not none %}
                             <form method="post" class="inline-form">
-                                {% include "_csrf_field.html" %}
+                                {{ csrf() }}{{ back_to('pricing') }}
                                 <input type="hidden" name="action" value="clear_salesman_price">
                                 <input type="hidden" name="pricing_user_id" value="{{ pricing_salesman_id }}">
                                 <input type="hidden" name="pricing_sku" value="{{ product.sku }}">
@@ -437,579 +575,693 @@
                         {% endif %}
                     </li>
                 {% else %}
-                    <li class="admin-list-item">No products available.</li>
+                    <li class="admin-list-item">No products match.</li>
                 {% endfor %}
             </ul>
         </div>
     </div>
-</div>
+</section>
 
-<div class="admin-tab-panel" id="admin-panel-users" role="tabpanel" data-tab="users">
-    <div class="admin-grid admin-grid-single">
-        <div class="card admin-section">
-            <h2>Add User</h2>
-            <form method="post" class="form-card compact">
-                {% include "_csrf_field.html" %}
-                <input type="hidden" name="action" value="add_user">
-                <div class="form-row">
-                    <label class="form-field">
-                        <span>Name</span>
-                        <input type="text" name="user_name" required>
-                    </label>
-                    <label class="form-field">
-                        <span>Email</span>
-                        <input type="email" name="user_email" required>
-                    </label>
-                </div>
-                <div class="form-row">
-                    <label class="form-field">
-                        <span>Phone</span>
-                        <input type="text" name="user_phone">
-                    </label>
-                    <label class="form-field">
-                        <span>Role</span>
-                        <select name="user_role">
-                            <option value="user">User</option>
-                            <option value="warehouse">Warehouse</option>
-                            <option value="admin">Admin</option>
-                        </select>
-                    </label>
-                </div>
-                <label>
-                    Password
-                    <input type="password" name="user_password" required>
+{# ======================================================================= Buyers #}
+{% macro customer_fields(customer=None) -%}
+    {% set c = customer or {} %}
+    <div class="form-section-label">Business</div>
+    <label class="field">
+        <span class="field-label">Business name</span>
+        <input type="text" name="name" value="{{ c.name or '' }}" required>
+    </label>
+    <div class="form-section-label">Contact</div>
+    <div class="form-row">
+        <label class="field">
+            <span class="field-label">Phone code</span>
+            <input type="text" name="phone_code" value="{{ c.phone_code if customer else settings.default_phone_code }}" required inputmode="tel">
+        </label>
+        <label class="field">
+            <span class="field-label">Phone number</span>
+            <input type="text" name="phone" value="{{ c.phone or '' }}" required inputmode="tel">
+        </label>
+    </div>
+    <label class="field">
+        <span class="field-label">Email</span>
+        <input type="email" name="email" value="{{ c.email or '' }}">
+    </label>
+    <div class="form-section-label">Location</div>
+    <label class="field">
+        <span class="field-label">Address</span>
+        <input type="text" name="address" value="{{ c.address or '' }}" required>
+    </label>
+    <div class="form-row">
+        <label class="field">
+            <span class="field-label">City</span>
+            <input type="text" name="city" value="{{ c.city or '' }}" required>
+        </label>
+        <label class="field">
+            <span class="field-label">State / province</span>
+            <input type="text" name="state" value="{{ c.state or '' }}">
+        </label>
+    </div>
+    <div class="form-row">
+        <label class="field">
+            <span class="field-label">Country</span>
+            <input type="text" name="country" value="{{ c.country if customer else settings.default_country }}" required>
+        </label>
+        <label class="field">
+            <span class="field-label">Zip code</span>
+            <input type="text" name="zip_code" value="{{ c.zip_code or '' }}">
+        </label>
+    </div>
+    <div class="form-row">
+        <label class="field">
+            <span class="field-label">Latitude</span>
+            <input type="text" name="latitude" value="{{ c.latitude or '' }}" inputmode="decimal">
+        </label>
+        <label class="field">
+            <span class="field-label">Longitude</span>
+            <input type="text" name="longitude" value="{{ c.longitude or '' }}" inputmode="decimal">
+        </label>
+    </div>
+    <div class="form-section-label">Classification</div>
+    <div class="form-row">
+        <label class="field">
+            <span class="field-label">Buyer group</span>
+            <select name="buyer_group">
+                <option value="" {% if not c.buyer_group %}selected{% endif %}>No group</option>
+                {% set known = settings.buyer_group_options|map('first')|list %}
+                {% for value, label in settings.buyer_group_options %}
+                    <option value="{{ value }}" {% if c.buyer_group and c.buyer_group|lower == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+                {% if c.buyer_group and c.buyer_group|lower not in known %}
+                    <option value="{{ c.buyer_group }}" selected>{{ c.buyer_group|capitalize }}</option>
+                {% endif %}
+            </select>
+        </label>
+        <label class="field">
+            <span class="field-label">Priority</span>
+            <select name="priority_flag">
+                <option value="" {% if not c.priority_flag %}selected{% endif %}>No priority</option>
+                <option value="needs_visit" {% if c.priority_flag == "needs_visit" %}selected{% endif %}>Needs visit today</option>
+                <option value="high_potential" {% if c.priority_flag == "high_potential" %}selected{% endif %}>High potential</option>
+                <option value="on_hold" {% if c.priority_flag == "on_hold" %}selected{% endif %}>On hold</option>
+            </select>
+        </label>
+    </div>
+    <label class="field">
+        <span class="field-label">Outstanding balance ({{ currency }})</span>
+        <input type="number" step="0.01" name="outstanding_balance" value="{{ c.outstanding_balance or 0 }}" inputmode="decimal">
+    </label>
+    <label class="checkbox-field">
+        <input type="checkbox" name="app_user" {% if c.app_user %}checked{% endif %}>
+        <span>This buyer also uses the app</span>
+    </label>
+{%- endmacro %}
+
+<section class="admin-tab-panel" id="admin-panel-customers" data-tab="customers" aria-label="Buyers">
+    <div class="admin-panel-head">
+        <h2>Buyers</h2>
+        <p>Add, edit or remove buyer details. Salesmen can also add buyers from the Buyers screen.</p>
+    </div>
+    <div class="panel">
+        <div class="panel-body">
+            <div class="admin-list-tools">
+                <label class="input-icon admin-search-field">
+                    {{ icon('search') }}
+                    <input type="search" id="buyer-search" placeholder="Find a buyer by name, phone or city" aria-label="Find a buyer" autocomplete="off">
                 </label>
-                <button type="submit" class="button">Add User</button>
-            </form>
-            <h2 class="admin-subheading">Existing Users</h2>
-            <div class="table-scroll">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Name</th>
-                        <th>Email</th>
-                        <th>Phone</th>
-                        <th>Role</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for user in users %}
-                        <tr>
-                            <td>{{ user.name }}</td>
-                            <td>{{ user.email or "" }}</td>
-                            <td>{{ user.phone or "" }}</td>
-                            <td>
-                                <form method="post" class="inline-form">
-                                    {% include "_csrf_field.html" %}
-                                    <input type="hidden" name="action" value="update_user_role">
-                                    <input type="hidden" name="user_id" value="{{ user.id }}">
-                                    <select name="user_role">
-                                        {% for role in ["user", "warehouse", "admin"] %}
-                                            <option value="{{ role }}" {% if user.role == role %}selected{% endif %}>{{ role|capitalize }}</option>
-                                        {% endfor %}
-                                    </select>
-                                    <button type="submit" class="button small secondary">Update</button>
-                                </form>
-                            </td>
-                            <td>
-                                <div class="table-actions">
-                                    <button type="button" class="button small secondary reset-password-btn" data-user-id="{{ user.id }}" data-user-name="{{ user.name }}">Reset Password</button>
-                                    <form method="post" data-confirm="Delete {{ user.name }}? This cannot be undone.">
-                                        {% include "_csrf_field.html" %}
-                                        <input type="hidden" name="action" value="delete_user">
-                                        <input type="hidden" name="user_id" value="{{ user.id }}">
-                                        <button type="submit" class="button small danger">Delete</button>
-                                    </form>
-                                </div>
-                            </td>
-                        </tr>
-                    {% else %}
-                    <tr>
-                        <td colspan="5">No users added.</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+                <details class="admin-add-details">
+                    <summary class="button">{{ icon('user-plus') }}<span>Add buyer</span></summary>
+                    <form method="post" class="admin-form admin-add-form">
+                        {{ csrf() }}{{ back_to('customers') }}
+                        <input type="hidden" name="action" value="add_customer">
+                        {{ customer_fields() }}
+                        <div class="admin-form-actions">
+                            <button type="submit" class="button">Add buyer</button>
+                        </div>
+                    </form>
+                </details>
             </div>
-        </div>
-    </div>
-</div>
-
-<div class="admin-tab-panel" id="admin-panel-notifications" role="tabpanel" data-tab="notifications">
-    <div class="admin-grid admin-grid-single">
-        <div class="card admin-section">
-            <h2>Team Notifications</h2>
-            <p>Send updates to warehouse, admin, or all users.</p>
-            <form method="post" class="form-card compact">
-                {% include "_csrf_field.html" %}
-                <input type="hidden" name="action" value="create_notification">
-                <label>
-                    Title
-                    <input type="text" name="notification_title" required>
-                </label>
-                <label>
-                    Message
-                    <textarea name="notification_message" rows="3" required></textarea>
-                </label>
-                <div class="form-row">
-                    <label class="form-field">
-                        <span>Audience</span>
-                        <select name="notification_role">
-                            {% for role in ["all", "user", "warehouse", "admin"] %}
-                                <option value="{{ role }}">{{ role|capitalize }}</option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                    <label class="form-field">
-                        <span>Priority</span>
-                        <select name="notification_priority">
-                            {% for priority in ["info", "warning", "urgent"] %}
-                                <option value="{{ priority }}">{{ priority|capitalize }}</option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                </div>
-                <label>
-                    Action URL (optional)
-                    <input type="url" name="notification_action_url" placeholder="https://...">
-                </label>
-                <label>
-                    Expires at (optional)
-                    <input type="datetime-local" name="notification_expires_at">
-                </label>
-                <button type="submit" class="button">Send Notification</button>
-            </form>
-
-            <h2 class="admin-subheading">Recent Notifications</h2>
-            <ul class="admin-list">
-                {% for notification in admin_notifications %}
-                    <li class="admin-list-item">
-                        <div>
-                            <div class="title">{{ notification.title }}</div>
-                            <div class="meta">{{ notification.message }}</div>
-                            <div class="meta">
-                                {{ notification.audience_role|capitalize }} · {{ notification.priority|capitalize }} · {{ notification.created_at|format_dt }}
-                            </div>
-                            {% if notification.expires_at %}
-                                <div class="meta">Expires: {{ notification.expires_at|format_dt }}</div>
-                            {% endif %}
-                        </div>
-                        <div class="admin-item-actions">
-                            <form method="post" data-confirm="Delete this notification?">
-                                {% include "_csrf_field.html" %}
-                                <input type="hidden" name="action" value="delete_notification">
-                                <input type="hidden" name="notification_id" value="{{ notification.id }}">
-                                <button type="submit" class="button small danger">Delete</button>
-                            </form>
-                        </div>
-                    </li>
-                {% else %}
-                    <li class="admin-list-item">No notifications sent yet.</li>
-                {% endfor %}
-            </ul>
-        </div>
-    </div>
-</div>
-
-<div class="admin-tab-panel" id="admin-panel-customers" role="tabpanel" data-tab="customers">
-    <div class="admin-grid admin-grid-single">
-        <div class="card admin-section">
-            <h2>Customer Management</h2>
-            <p>Add, edit, or remove buyer details.</p>
-            <details class="admin-add-details">
-                <summary class="button">{{ icon('user-plus') }}Add customer</summary>
-                <form method="post" class="form-card compact admin-add-form">
-                {% include "_csrf_field.html" %}
-                <input type="hidden" name="action" value="add_customer">
-                <div class="form-section-label">Business</div>
-                <label>
-                    Business Name
-                    <input type="text" name="name" required>
-                </label>
-                <div class="form-section-label">Contact</div>
-                <div class="form-row">
-                    <label class="form-field">
-                        <span>Phone Code</span>
-                        <input type="text" name="phone_code" value="+966" required>
-                    </label>
-                    <label class="form-field">
-                        <span>Phone Number</span>
-                        <input type="text" name="phone" required>
-                    </label>
-                </div>
-                <label>
-                    Email
-                    <input type="email" name="email">
-                </label>
-                <div class="form-section-label">Location</div>
-                <label>
-                    Address
-                    <input type="text" name="address" required>
-                </label>
-                <div class="form-row">
-                    <label class="form-field">
-                        <span>Longitude</span>
-                        <input type="text" name="longitude">
-                    </label>
-                    <label class="form-field">
-                        <span>Latitude</span>
-                        <input type="text" name="latitude">
-                    </label>
-                </div>
-                <div class="form-row">
-                    <label class="form-field">
-                        <span>City</span>
-                        <input type="text" name="city" required>
-                    </label>
-                    <label class="form-field">
-                        <span>State/Province</span>
-                        <input type="text" name="state">
-                    </label>
-                </div>
-                <label>
-                    Country
-                    <input type="text" name="country" value="Saudi Arabia" required>
-                </label>
-                <label>
-                    Zip Code
-                    <input type="text" name="zip_code">
-                </label>
-                <div class="form-section-label">Classification</div>
-                <label>
-                    Buyer Group
-                    <select name="buyer_group">
-                        <option value="">Select Buyer Group</option>
-                        <option value="default">Default</option>
-                        <option value="premium">Premium</option>
-                    </select>
-                </label>
-                <div class="form-row">
-                    <label class="form-field">
-                        <span>Priority Flag</span>
-                        <select name="priority_flag">
-                            <option value="">No priority</option>
-                            <option value="needs_visit">Needs visit today</option>
-                            <option value="high_potential">High potential</option>
-                            <option value="on_hold">On hold</option>
-                        </select>
-                    </label>
-                    <label class="form-field">
-                        <span>Outstanding Balance (SAR)</span>
-                        <input type="number" step="0.01" name="outstanding_balance" value="0">
-                    </label>
-                </div>
-                <label class="checkbox-field">
-                    <input type="checkbox" name="app_user">
-                    <span>APP USER (Tick here if buyer is the app user)</span>
-                </label>
-                <button type="submit" class="button">Add Customer</button>
-                </form>
-            </details>
-            <h2 class="admin-subheading">Buyers ({{ admin_customers|length }})</h2>
-            <ul class="admin-list">
+            <p class="admin-meta"><span id="buyer-count">{{ admin_customers|length }} buyer{{ '' if admin_customers|length == 1 else 's' }}</span></p>
+            <ul class="admin-list buyer-admin-list">
                 {% for customer in admin_customers %}
-                    <li class="admin-list-item admin-edit-row">
+                    <li class="admin-list-item admin-edit-row" data-search="{{ (customer.name ~ ' ' ~ (customer.phone or '') ~ ' ' ~ (customer.city or ''))|lower }}">
                         <details class="admin-edit">
                             <summary>
+                                <span class="avatar small">{{ customer.name|initials }}</span>
                                 <div class="admin-list-main">
                                     <div class="title">{{ customer.name }}</div>
-                                    <div class="meta">{{ customer.phone or "No phone" }} · {{ customer.city or "No city" }}</div>
-                                    <div class="meta">Outstanding: SAR {{ customer.outstanding_balance|money }}</div>
+                                    <div class="meta">{{ customer.phone or "No phone" }} · {{ customer.city or "No city" }}{% if customer.outstanding_balance %} · {{ currency }} {{ customer.outstanding_balance|money }} due{% endif %}</div>
                                 </div>
                                 <span class="button small secondary admin-edit-toggle">{{ icon('pencil') }}<span>Edit</span></span>
                             </summary>
-                            <form method="post" class="form-card compact admin-edit-form">
-                                    {% include "_csrf_field.html" %}
-                                    <input type="hidden" name="action" value="update_customer">
-                                    <input type="hidden" name="customer_id" value="{{ customer.id }}">
-                                    <div class="form-section-label">Business</div>
-                                    <label>
-                                        Business Name
-                                        <input type="text" name="name" value="{{ customer.name }}" required>
-                                    </label>
-                                    <div class="form-section-label">Contact</div>
-                                    <div class="form-row">
-                                        <label class="form-field">
-                                            <span>Phone Code</span>
-                                            <input type="text" name="phone_code" value="{{ customer.phone_code or '' }}" required>
-                                        </label>
-                                        <label class="form-field">
-                                            <span>Phone Number</span>
-                                            <input type="text" name="phone" value="{{ customer.phone or '' }}" required>
-                                        </label>
-                                    </div>
-                                    <label>
-                                        Email
-                                        <input type="email" name="email" value="{{ customer.email or '' }}">
-                                    </label>
-                                    <div class="form-section-label">Location</div>
-                                    <label>
-                                        Address
-                                        <input type="text" name="address" value="{{ customer.address or '' }}" required>
-                                    </label>
-                                    <div class="form-row">
-                                        <label class="form-field">
-                                            <span>Longitude</span>
-                                            <input type="text" name="longitude" value="{{ customer.longitude or '' }}">
-                                        </label>
-                                        <label class="form-field">
-                                            <span>Latitude</span>
-                                            <input type="text" name="latitude" value="{{ customer.latitude or '' }}">
-                                        </label>
-                                    </div>
-                                    <div class="form-row">
-                                        <label class="form-field">
-                                            <span>City</span>
-                                            <input type="text" name="city" value="{{ customer.city or '' }}" required>
-                                        </label>
-                                        <label class="form-field">
-                                            <span>State/Province</span>
-                                            <input type="text" name="state" value="{{ customer.state or '' }}">
-                                        </label>
-                                    </div>
-                                    <label>
-                                        Country
-                                        <input type="text" name="country" value="{{ customer.country or '' }}" required>
-                                    </label>
-                                    <label>
-                                        Zip Code
-                                        <input type="text" name="zip_code" value="{{ customer.zip_code or '' }}">
-                                    </label>
-                                    <div class="form-section-label">Classification</div>
-                                    <label>
-                                        Buyer Group
-                                        <select name="buyer_group">
-                                            <option value="" {% if not customer.buyer_group %}selected{% endif %}>Select Buyer Group</option>
-                                            <option value="default" {% if customer.buyer_group == "default" %}selected{% endif %}>Default</option>
-                                            <option value="premium" {% if customer.buyer_group == "premium" %}selected{% endif %}>Premium</option>
-                                        </select>
-                                    </label>
-                                    <div class="form-row">
-                                        <label class="form-field">
-                                            <span>Priority Flag</span>
-                                            <select name="priority_flag">
-                                                <option value="" {% if not customer.priority_flag %}selected{% endif %}>No priority</option>
-                                                <option value="needs_visit" {% if customer.priority_flag == "needs_visit" %}selected{% endif %}>Needs visit today</option>
-                                                <option value="high_potential" {% if customer.priority_flag == "high_potential" %}selected{% endif %}>High potential</option>
-                                                <option value="on_hold" {% if customer.priority_flag == "on_hold" %}selected{% endif %}>On hold</option>
-                                            </select>
-                                        </label>
-                                        <label class="form-field">
-                                            <span>Outstanding Balance (SAR)</span>
-                                            <input type="number" step="0.01" name="outstanding_balance" value="{{ customer.outstanding_balance or 0 }}">
-                                        </label>
-                                    </div>
-                                    <label class="checkbox-field">
-                                        <input type="checkbox" name="app_user" {% if customer.app_user %}checked{% endif %}>
-                                        <span>APP USER (Tick here if buyer is the app user)</span>
-                                    </label>
-                                    <div class="action-row">
-                                        <button type="submit" class="button small">Save</button>
-                                    </div>
-                                </form>
+                            <form method="post" class="admin-form admin-edit-form">
+                                {{ csrf() }}{{ back_to('customers') }}
+                                <input type="hidden" name="action" value="update_customer">
+                                <input type="hidden" name="customer_id" value="{{ customer.id }}">
+                                {{ customer_fields(customer) }}
+                                <div class="admin-form-actions">
+                                    <button type="submit" class="button small">Save</button>
+                                </div>
+                            </form>
                         </details>
                         <form method="post" class="admin-row-delete" data-confirm="Delete {{ customer.name }}? This cannot be undone.">
-                                {% include "_csrf_field.html" %}
-                                <input type="hidden" name="action" value="delete_customer">
-                                <input type="hidden" name="customer_id" value="{{ customer.id }}">
-                                <button type="submit" class="button small danger" aria-label="Delete {{ customer.name }}">{{ icon('trash') }}<span>Delete</span></button>
+                            {{ csrf() }}{{ back_to('customers') }}
+                            <input type="hidden" name="action" value="delete_customer">
+                            <input type="hidden" name="customer_id" value="{{ customer.id }}">
+                            <button type="submit" class="icon-button small danger-text" aria-label="Delete {{ customer.name }}" title="Delete">{{ icon('trash') }}</button>
+                        </form>
+                    </li>
+                {% else %}
+                    <li class="admin-list-item">No buyers yet.</li>
+                {% endfor %}
+            </ul>
+            <p class="panel-note" id="buyer-no-match" hidden>No buyers match.</p>
+        </div>
+    </div>
+</section>
+
+{# ======================================================================= Insights #}
+<section class="admin-tab-panel" id="admin-panel-insights" data-tab="insights" aria-label="Insights">
+    <div class="admin-panel-head">
+        <h2>Insights</h2>
+        <p>This month's sales by rep, and buyers who may need a visit.</p>
+    </div>
+    <div class="admin-grid">
+        <div class="panel">
+            <div class="panel-header">
+                <div><h3>Sales rep performance</h3><p>Orders and revenue this month.</p></div>
+                <span class="badge gray">Conversion {{ conversion_rate }}%</span>
+            </div>
+            <div class="panel-body">
+                <div class="table-scroll">
+                    <table class="table table-compact">
+                        <thead>
+                            <tr>
+                                <th>Rep</th>
+                                <th class="num">Orders</th>
+                                <th class="num">Revenue ({{ currency }})</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for rep in sales_performance %}
+                                <tr>
+                                    <td>{{ rep.rep_name }}</td>
+                                    <td class="num">{{ rep.orders_count }}</td>
+                                    <td class="num">{{ rep.revenue|money }}</td>
+                                </tr>
+                            {% else %}
+                                <tr><td colspan="3">No orders recorded this month.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="panel">
+            <div class="panel-header"><div><h3>Buyer health</h3><p>Lower scores have not ordered for a while.</p></div></div>
+            <div class="panel-body">
+                <ul class="health-list">
+                    {% for customer in customer_health %}
+                        <li class="health-item">
+                            <div>
+                                <div class="title">{{ customer.name }}</div>
+                                <div class="meta">Last order {{ customer.last_order_date|format_dt or "never" }} · {{ currency }} {{ customer.outstanding_balance|money }} due</div>
+                            </div>
+                            <span class="health-score {{ 'low' if customer.score < 40 else ('mid' if customer.score < 70 else 'high') }}">{{ customer.score }}</span>
+                        </li>
+                    {% else %}
+                        <li class="health-item">No buyer data yet.</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+</section>
+
+{# ======================================================================= Users #}
+<section class="admin-tab-panel" id="admin-panel-users" data-tab="users" aria-label="Users">
+    <div class="admin-panel-head">
+        <h2>Users</h2>
+        <p>Who can sign in. Salesmen take orders, warehouse staff update order status, admins see everything.</p>
+    </div>
+    <div class="admin-grid admin-grid-wide-left">
+        <div class="panel">
+            <div class="panel-header"><div><h3>Team</h3><p>{{ users|length }} user{{ '' if users|length == 1 else 's' }}</p></div></div>
+            <div class="panel-body">
+                <div class="table-scroll">
+                    <table class="table users-table">
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Contact</th>
+                                <th>Role</th>
+                                <th><span class="sr-only">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for user in users %}
+                                <tr>
+                                    <td>
+                                        <span class="user-cell">
+                                            <span class="avatar small">{{ user.name|initials }}</span>
+                                            <strong>{{ user.name }}</strong>
+                                        </span>
+                                    </td>
+                                    <td class="muted">{{ user.email or "" }}{% if user.phone %}<br>{{ user.phone }}{% endif %}</td>
+                                    <td>
+                                        <form method="post" class="inline-form">
+                                            {{ csrf() }}{{ back_to('users') }}
+                                            <input type="hidden" name="action" value="update_user_role">
+                                            <input type="hidden" name="user_id" value="{{ user.id }}">
+                                            <select name="user_role" aria-label="Role for {{ user.name }}">
+                                                {% for role in ["user", "warehouse", "admin"] %}
+                                                    <option value="{{ role }}" {% if user.role == role %}selected{% endif %}>{{ role_names[role] }}</option>
+                                                {% endfor %}
+                                            </select>
+                                            <button type="submit" class="button small secondary">Update</button>
+                                        </form>
+                                    </td>
+                                    <td>
+                                        <div class="table-actions">
+                                            <button type="button" class="button small secondary reset-password-btn" data-user-id="{{ user.id }}" data-user-name="{{ user.name }}">{{ icon('lock') }}<span>Reset password</span></button>
+                                            <form method="post" data-confirm="Delete {{ user.name }}? This cannot be undone.">
+                                                {{ csrf() }}{{ back_to('users') }}
+                                                <input type="hidden" name="action" value="delete_user">
+                                                <input type="hidden" name="user_id" value="{{ user.id }}">
+                                                <button type="submit" class="icon-button small danger-text" aria-label="Delete {{ user.name }}" title="Delete">{{ icon('trash') }}</button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            {% else %}
+                                <tr><td colspan="4">No users added.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="panel">
+            <div class="panel-header"><div><h3>Add a user</h3><p>They sign in with their email and this password.</p></div></div>
+            <div class="panel-body">
+                <form method="post" class="admin-form">
+                    {{ csrf() }}{{ back_to('users') }}
+                    <input type="hidden" name="action" value="add_user">
+                    <label class="field">
+                        <span class="field-label">Name</span>
+                        <input type="text" name="user_name" required>
+                    </label>
+                    <label class="field">
+                        <span class="field-label">Email</span>
+                        <input type="email" name="user_email" required autocapitalize="none" spellcheck="false">
+                    </label>
+                    <div class="form-row">
+                        <label class="field">
+                            <span class="field-label">Phone</span>
+                            <input type="text" name="user_phone" inputmode="tel">
+                        </label>
+                        <label class="field">
+                            <span class="field-label">Role</span>
+                            <select name="user_role">
+                                <option value="user">Salesman</option>
+                                <option value="warehouse">Warehouse</option>
+                                <option value="admin">Admin</option>
+                            </select>
+                        </label>
+                    </div>
+                    <label class="field">
+                        <span class="field-label">Password</span>
+                        <input type="password" name="user_password" required autocomplete="new-password">
+                    </label>
+                    <div class="admin-form-actions">
+                        <button type="submit" class="button">{{ icon('user-plus') }}<span>Add user</span></button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</section>
+
+{# ======================================================================= Notifications #}
+<section class="admin-tab-panel" id="admin-panel-notifications" data-tab="notifications" aria-label="Notifications">
+    <div class="admin-panel-head">
+        <h2>Notifications</h2>
+        <p>Messages that appear under the bell for the people you choose.</p>
+    </div>
+    <div class="admin-grid">
+        <div class="panel">
+            <div class="panel-header"><div><h3>Send a notification</h3></div></div>
+            <div class="panel-body">
+                <form method="post" class="admin-form">
+                    {{ csrf() }}{{ back_to('notifications') }}
+                    <input type="hidden" name="action" value="create_notification">
+                    <label class="field">
+                        <span class="field-label">Title</span>
+                        <input type="text" name="notification_title" required>
+                    </label>
+                    <label class="field">
+                        <span class="field-label">Message</span>
+                        <textarea name="notification_message" rows="3" required></textarea>
+                    </label>
+                    <div class="form-row">
+                        <label class="field">
+                            <span class="field-label">Who sees it</span>
+                            <select name="notification_role">
+                                <option value="all">Everyone</option>
+                                <option value="user">Salesmen</option>
+                                <option value="warehouse">Warehouse</option>
+                                <option value="admin">Admins</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">Priority</span>
+                            <select name="notification_priority">
+                                <option value="info">Info</option>
+                                <option value="warning">Warning</option>
+                                <option value="urgent">Urgent</option>
+                            </select>
+                        </label>
+                    </div>
+                    <label class="field">
+                        <span class="field-label">Link (optional)</span>
+                        <input type="url" name="notification_action_url" placeholder="https://…">
+                    </label>
+                    <label class="field">
+                        <span class="field-label">Hide after (optional)</span>
+                        <input type="datetime-local" name="notification_expires_at">
+                    </label>
+                    <div class="admin-form-actions">
+                        <button type="submit" class="button">{{ icon('send') }}<span>Send notification</span></button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <div class="panel">
+            <div class="panel-header"><div><h3>Sent</h3><p>Most recent first.</p></div></div>
+            <div class="panel-body">
+                <ul class="admin-list">
+                    {% set audience_names = {'all': 'Everyone', 'user': 'Salesmen', 'warehouse': 'Warehouse', 'admin': 'Admins'} %}
+                    {% for notification in admin_notifications %}
+                        <li class="admin-list-item">
+                            <div class="admin-list-main">
+                                <div class="title">{{ notification.title }}
+                                    {% if notification.priority != 'info' %}<span class="badge {{ 'red' if notification.priority == 'urgent' else 'amber' }}">{{ notification.priority|capitalize }}</span>{% endif %}
+                                </div>
+                                <div class="meta">{{ notification.message }}</div>
+                                <div class="meta">{{ audience_names.get(notification.audience_role, notification.audience_role) }} · {{ notification.created_at|format_dt }}{% if notification.expires_at %} · until {{ notification.expires_at|format_dt }}{% endif %}</div>
+                            </div>
+                            <form method="post" data-confirm="Delete this notification?">
+                                {{ csrf() }}{{ back_to('notifications') }}
+                                <input type="hidden" name="action" value="delete_notification">
+                                <input type="hidden" name="notification_id" value="{{ notification.id }}">
+                                <button type="submit" class="icon-button small danger-text" aria-label="Delete notification" title="Delete">{{ icon('trash') }}</button>
                             </form>
-                    </li>
-                {% else %}
-                    <li class="admin-list-item">No customers found.</li>
-                {% endfor %}
-            </ul>
-        </div>
-    </div>
-</div>
-
-<div class="admin-tab-panel" id="admin-panel-insights" role="tabpanel" data-tab="insights">
-    <div class="admin-grid">
-        <div class="card admin-section">
-            <h2>Sales Rep Performance</h2>
-            <p>Orders and revenue for the current month.</p>
-            <div class="pill muted">Conversion rate: {{ conversion_rate }}%</div>
-            <div class="table-scroll">
-            <table class="table table-compact">
-                <thead>
-                    <tr>
-                        <th>Rep</th>
-                        <th class="num">Orders</th>
-                        <th class="num">Revenue (SAR)</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for rep in sales_performance %}
-                        <tr>
-                            <td>{{ rep.rep_name }}</td>
-                            <td class="num">{{ rep.orders_count }}</td>
-                            <td class="num">{{ rep.revenue|money }}</td>
-                        </tr>
+                        </li>
                     {% else %}
-                        <tr>
-                            <td colspan="3">No orders recorded for this period.</td>
-                        </tr>
+                        <li class="admin-list-item">No notifications sent yet.</li>
                     {% endfor %}
-                </tbody>
-            </table>
+                </ul>
             </div>
         </div>
-        <div class="card admin-section">
-            <h2>Customer Health Score</h2>
-            <p>Lower scores indicate customers who need attention.</p>
-            <ul class="health-list">
-                {% for customer in customer_health %}
-                    <li class="health-item">
-                        <div>
-                            <div class="title">{{ customer.name }}</div>
-                            <div class="meta">Last order: {{ customer.last_order_date|format_dt or "No orders yet" }}</div>
-                            <div class="meta">Outstanding: SAR {{ customer.outstanding_balance|money }}</div>
+    </div>
+</section>
+
+{# ======================================================================= Activity #}
+<section class="admin-tab-panel" id="admin-panel-audit" data-tab="audit" aria-label="Activity log">
+    <div class="admin-panel-head">
+        <h2>Activity log</h2>
+        <p>The last 20 important changes: catalogue uploads, prices, users, settings and orders.</p>
+    </div>
+    <div class="panel">
+        <div class="panel-body">
+            <div class="table-scroll">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>When</th>
+                            <th>Who</th>
+                            <th>What</th>
+                            <th>Area</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for log in audit_logs %}
+                            <tr>
+                                <td class="nowrap">{{ log.created_at|format_dt }}</td>
+                                <td>{{ log.actor }}</td>
+                                <td>{{ log.action|replace('_', ' ')|capitalize }}</td>
+                                <td class="muted">{{ log.entity|replace('_', ' ') }}</td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="4">Nothing logged yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</section>
+
+{# ======================================================================= Settings #}
+<section class="admin-tab-panel" id="admin-panel-settings" data-tab="settings" aria-label="Settings">
+    <div class="admin-panel-head">
+        <h2>Settings</h2>
+        <p>Change how the app looks and works. Each card saves on its own.</p>
+    </div>
+    <nav class="settings-jump" aria-label="Settings sections">
+        <a href="#settings/brand">Brand</a>
+        <a href="#settings/catalogue">Catalogue display</a>
+        <a href="#settings/orders">Orders &amp; stock</a>
+        <a href="#settings/pricing">Pricing &amp; tax</a>
+        <a href="#settings/buyers">Buyers</a>
+        <a href="#settings/documents">Quotations</a>
+    </nav>
+
+    <div class="settings-stack">
+        {# --- Brand --- #}
+        <form method="post" enctype="multipart/form-data" class="panel settings-card" id="set-brand">
+            {{ csrf() }}{{ back_to('settings/brand') }}
+            <input type="hidden" name="action" value="save_settings">
+            <input type="hidden" name="settings_keys" value="brand_name,brand_name_ar,brand_tagline,brand_logo_url,accent">
+            <div class="panel-header"><div><h3>Brand</h3><p>Name, logo and colour shown across the app and on the login screen.</p></div></div>
+            <div class="panel-body form-grid cols-2">
+                <label class="field">
+                    <span class="field-label">Brand name</span>
+                    <input type="text" name="brand_name" maxlength="40" value="{{ '' if settings.brand_name_is_default else settings.brand_name }}" placeholder="{{ settings.brand_name }}">
+                    <span class="field-hint">Sidebar, page titles and login. Leave empty for “{{ settings.brand_name if settings.brand_name_is_default else 'Donetella' }}”.</span>
+                </label>
+                <label class="field">
+                    <span class="field-label">Arabic name</span>
+                    <input type="text" name="brand_name_ar" maxlength="40" value="{{ settings.brand_name_ar }}" dir="rtl" lang="ar">
+                    <span class="field-hint">Shown on the login screen. Leave empty to hide.</span>
+                </label>
+                <label class="field span-all">
+                    <span class="field-label">Login tagline</span>
+                    <input type="text" name="brand_tagline" maxlength="120" value="{{ settings.brand_tagline }}" placeholder="Sales ordering for the {{ brand_name }} team.">
+                </label>
+                <div class="field span-all">
+                    <span class="field-label">Logo</span>
+                    <div class="logo-picker">
+                        <span class="logo-preview" id="logo-preview">
+                            {% if settings.brand_logo_url %}<img src="{{ settings.brand_logo_url }}" alt="Current logo">{% else %}<span class="wordmark">{{ brand_name|upper }}</span>{% endif %}
+                        </span>
+                        <div class="logo-picker-controls">
+                            <label class="file-drop small">
+                                {{ icon('upload') }}
+                                <span class="file-drop-text">Upload a logo</span>
+                                <input type="file" name="brand_logo_file" accept="image/png,image/jpeg,image/webp,image/gif" data-preview="logo-preview">
+                            </label>
+                            <input type="text" name="brand_logo_url" value="{{ settings.brand_logo_url }}" placeholder="…or paste a link (https://…)" aria-label="Logo link" inputmode="url" autocapitalize="none" spellcheck="false">
+                            {% if settings.brand_logo_url %}
+                                <label class="checkbox-field"><input type="checkbox" name="brand_logo_remove" value="1"><span>Remove the logo and show the name instead</span></label>
+                            {% endif %}
                         </div>
-                        <span class="health-score {{ 'low' if customer.score < 40 else ('mid' if customer.score < 70 else 'high') }}">{{ customer.score }}</span>
-                    </li>
-                {% else %}
-                    <li class="health-item">No customer health data yet.</li>
-                {% endfor %}
-            </ul>
-        </div>
-    </div>
-</div>
-
-<div class="admin-tab-panel" id="admin-panel-audit" role="tabpanel" data-tab="audit">
-    <div class="admin-grid admin-grid-single">
-        <div class="card admin-section">
-            <h2>Audit Logs</h2>
-            <p>Track critical admin actions across catalogue, users, and stock.</p>
-            <div class="table-scroll">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Time</th>
-                        <th>Actor</th>
-                        <th>Action</th>
-                        <th>Entity</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for log in audit_logs %}
-                        <tr>
-                            <td class="nowrap">{{ log.created_at|format_dt }}</td>
-                            <td>{{ log.actor }}</td>
-                            <td>{{ log.action|replace('_', ' ')|capitalize }}</td>
-                            <td>{{ log.entity }}</td>
-                        </tr>
-                    {% else %}
-                        <tr>
-                            <td colspan="4">No audit logs yet.</td>
-                        </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+                    </div>
+                    <span class="field-hint">A wide logo on a transparent or white background works best. Without a logo, the brand name is shown.</span>
+                </div>
+                <div class="field span-all">
+                    <span class="field-label">Accent colour</span>
+                    <div class="swatches" role="radiogroup" aria-label="Accent colour">
+                        {% for key, value in accents.items() %}
+                            <label class="swatch">
+                                <input type="radio" name="accent" value="{{ key }}" {% if settings.accent == key %}checked{% endif %}>
+                                <span class="swatch-dot" style="--swatch: {{ value[1] }}"></span>
+                                <span>{{ value[0] }}</span>
+                            </label>
+                        {% endfor %}
+                    </div>
+                    <span class="field-hint">Used for highlights such as the active menu item and status chips.</span>
+                </div>
             </div>
-        </div>
+            <div class="panel-footer"><button type="submit" class="button">Save brand</button></div>
+        </form>
+
+        {# --- Catalogue display --- #}
+        <form method="post" class="panel settings-card" id="set-catalogue">
+            {{ csrf() }}{{ back_to('settings/catalogue') }}
+            <input type="hidden" name="action" value="save_settings">
+            <input type="hidden" name="settings_keys" value="category_display,subcategory_display,type_display,photo_fallback,card_size,product_view,show_sku,show_mfr,show_cash_price,show_stock_to_customers,low_stock_threshold">
+            <div class="panel-header"><div><h3>Catalogue display</h3><p>How categories and products look when a salesman takes an order.</p></div></div>
+            <div class="panel-body settings-rows">
+                <div class="setting-row">
+                    <div class="setting-text"><strong>Categories</strong><small>Big photo cards, or compact name chips.</small></div>
+                    {{ choice_group('category_display', [('cards', 'Photo cards'), ('chips', 'Name chips')], settings.category_display, 'Categories') }}
+                </div>
+                <div class="setting-row">
+                    <div class="setting-text"><strong>Subcategories</strong><small>Automatic shows photo cards when there are pictures, otherwise name chips.</small></div>
+                    {{ choice_group('subcategory_display', [('auto', 'Automatic'), ('cards', 'Photo cards'), ('chips', 'Name chips')], settings.subcategory_display, 'Subcategories') }}
+                </div>
+                <div class="setting-row">
+                    <div class="setting-text"><strong>Types</strong><small>The third level, such as sizes.</small></div>
+                    {{ choice_group('type_display', [('auto', 'Automatic'), ('cards', 'Photo cards'), ('chips', 'Name chips')], settings.type_display, 'Types') }}
+                </div>
+                <div class="setting-row">
+                    <div class="setting-text"><strong>Missing pictures</strong><small>Use one of the products' photos when no picture was uploaded.</small></div>
+                    {{ choice_group('photo_fallback', [('off', 'Off'), ('subcategories', 'Subcategories'), ('all', 'Subcategories and types')], settings.photo_fallback, 'Use product photos') }}
+                </div>
+                <div class="setting-row">
+                    <div class="setting-text"><strong>Card size</strong><small>Size of the category and subcategory cards.</small></div>
+                    {{ choice_group('card_size', [('large', 'Large'), ('medium', 'Medium'), ('small', 'Small')], settings.card_size, 'Card size') }}
+                </div>
+                <div class="setting-row">
+                    <div class="setting-text"><strong>Product layout</strong><small>What salesmen see first; they can still switch.</small></div>
+                    {{ choice_group('product_view', [('grid', 'Grid'), ('list', 'List')], settings.product_view, 'Product layout') }}
+                </div>
+                <div class="setting-group">
+                    <span class="setting-group-label">Show on product cards</span>
+                    {{ switch_row('show_sku', settings.show_sku, 'SKU') }}
+                    {{ switch_row('show_mfr', settings.show_mfr, 'MFR number') }}
+                    {{ switch_row('show_cash_price', settings.show_cash_price, 'Cash price', 'When it differs from the normal price. Also hidden in the product details.') }}
+                    {{ switch_row('show_stock_to_customers', settings.show_stock_to_customers, 'Stock quantity', 'In stock / low stock / out of stock, with the quantity.') }}
+                </div>
+                <label class="setting-row">
+                    <span class="setting-text"><strong>Low stock warning at</strong><small>Products at or below this quantity show “Only N left”. 0 turns it off.</small></span>
+                    <input type="number" name="low_stock_threshold" min="0" max="9999" value="{{ settings.low_stock_threshold }}" class="setting-number" inputmode="numeric">
+                </label>
+            </div>
+            <div class="panel-footer"><button type="submit" class="button">Save catalogue display</button></div>
+        </form>
+
+        {# --- Orders & stock --- #}
+        <form method="post" class="panel settings-card" id="set-orders">
+            {{ csrf() }}{{ back_to('settings/orders') }}
+            <input type="hidden" name="action" value="save_settings">
+            <input type="hidden" name="settings_keys" value="reservation_mode,allow_oversell,credit_limit,order_number_prefix">
+            <div class="panel-header"><div><h3>Orders &amp; stock</h3><p>How orders use stock and how they are numbered.</p></div></div>
+            <div class="panel-body settings-rows">
+                <div class="setting-group">
+                    {{ switch_row('reservation_mode', settings.reservation_mode, 'Hold stock for open orders', 'Available stock = stock minus quantities in orders that are not delivered or cancelled yet.') }}
+                    {{ switch_row('allow_oversell', settings.allow_oversell, 'Allow orders beyond available stock', 'When off, salesmen cannot order more than is available.') }}
+                </div>
+                <label class="setting-row">
+                    <span class="setting-text"><strong>Credit limit warning</strong><small>Warn when a buyer's outstanding balance is above this amount. 0 turns it off.</small></span>
+                    <span class="input-affix"><span>{{ currency }}</span><input type="number" name="credit_limit" min="0" step="0.01" value="{{ '%.2f'|format(settings.credit_limit) }}" class="setting-number" inputmode="decimal"></span>
+                </label>
+                <label class="setting-row">
+                    <span class="setting-text"><strong>Order number prefix</strong><small>New orders look like <code id="order-prefix-preview">{{ settings.order_number_prefix }}-{{ now_stamp }}-0042</code>. Letters and numbers, up to 8.</small></span>
+                    <input type="text" name="order_number_prefix" maxlength="8" value="{{ settings.order_number_prefix }}" class="setting-text-input" autocapitalize="characters" spellcheck="false" id="order-prefix-input">
+                </label>
+            </div>
+            <div class="panel-footer"><button type="submit" class="button">Save orders &amp; stock</button></div>
+        </form>
+
+        {# --- Pricing & tax --- #}
+        <form method="post" class="panel settings-card" id="set-pricing">
+            {{ csrf() }}{{ back_to('settings/pricing') }}
+            <input type="hidden" name="action" value="save_settings">
+            <input type="hidden" name="settings_keys" value="currency_symbol,vat_rate,min_price_percent">
+            <div class="panel-header"><div><h3>Pricing &amp; tax</h3><p>Currency, VAT and how much salesmen may discount.</p></div></div>
+            <div class="panel-body settings-rows">
+                <label class="setting-row">
+                    <span class="setting-text"><strong>Currency</strong><small>Shown next to every price, for example SAR or AED.</small></span>
+                    <input type="text" name="currency_symbol" maxlength="10" value="{{ settings.currency_symbol }}" class="setting-text-input" required>
+                </label>
+                <label class="setting-row">
+                    <span class="setting-text"><strong>VAT rate</strong><small>Used on the review screen, confirmations, PDFs and quotations.</small></span>
+                    <span class="input-affix"><input type="number" name="vat_rate" min="0" max="100" step="0.1" value="{{ settings.vat_rate }}" class="setting-number" inputmode="decimal"><span>%</span></span>
+                </label>
+                <label class="setting-row">
+                    <span class="setting-text"><strong>Salesman discount floor</strong><small>The lowest price a salesman may enter, as a % of their price. 100 = no discounts; 90 = up to 10% off.</small></span>
+                    <span class="input-affix"><input type="number" name="min_price_percent" min="0" max="100" step="1" value="{{ settings.min_price_percent|round|int }}" class="setting-number" inputmode="numeric"><span>%</span></span>
+                </label>
+            </div>
+            <div class="panel-footer"><button type="submit" class="button">Save pricing &amp; tax</button></div>
+        </form>
+
+        {# --- Buyers --- #}
+        <form method="post" class="panel settings-card" id="set-buyers">
+            {{ csrf() }}{{ back_to('settings/buyers') }}
+            <input type="hidden" name="action" value="save_settings">
+            <input type="hidden" name="settings_keys" value="default_phone_code,default_country,buyer_groups">
+            <div class="panel-header"><div><h3>Buyers</h3><p>Starting values when a new buyer is added.</p></div></div>
+            <div class="panel-body form-grid cols-2">
+                <label class="field">
+                    <span class="field-label">Default phone code</span>
+                    <input type="text" name="default_phone_code" maxlength="6" value="{{ settings.default_phone_code }}" inputmode="tel">
+                </label>
+                <label class="field">
+                    <span class="field-label">Default country</span>
+                    <input type="text" name="default_country" maxlength="60" value="{{ settings.default_country }}">
+                </label>
+                <label class="field span-all">
+                    <span class="field-label">Buyer groups</span>
+                    <textarea name="buyer_groups" rows="4">{{ settings.buyer_groups|join('\n') }}</textarea>
+                    <span class="field-hint">One per line. Shown when adding or editing a buyer.</span>
+                </label>
+            </div>
+            <div class="panel-footer"><button type="submit" class="button">Save buyer settings</button></div>
+        </form>
+
+        {# --- Documents --- #}
+        <form method="post" class="panel settings-card" id="set-documents">
+            {{ csrf() }}{{ back_to('settings/documents') }}
+            <input type="hidden" name="action" value="save_settings">
+            <input type="hidden" name="settings_keys" value="company_name,company_address,company_phone,company_email,company_vat_number,company_cr_number,quotation_valid_days,quotation_notes">
+            <div class="panel-header"><div><h3>Quotations &amp; PDFs</h3><p>Your company details at the top of quotations and order PDFs.</p></div></div>
+            <div class="panel-body form-grid cols-2">
+                <label class="field">
+                    <span class="field-label">Company name</span>
+                    <input type="text" name="company_name" maxlength="80" value="{{ settings.company_name }}" placeholder="{{ brand_name }}">
+                </label>
+                <label class="field">
+                    <span class="field-label">Phone</span>
+                    <input type="text" name="company_phone" maxlength="40" value="{{ settings.company_phone }}" inputmode="tel">
+                </label>
+                <label class="field span-all">
+                    <span class="field-label">Address</span>
+                    <textarea name="company_address" rows="2" maxlength="300">{{ settings.company_address }}</textarea>
+                </label>
+                <label class="field">
+                    <span class="field-label">Email</span>
+                    <input type="email" name="company_email" maxlength="120" value="{{ settings.company_email }}">
+                </label>
+                <label class="field">
+                    <span class="field-label">Quotation valid for</span>
+                    <span class="input-affix"><input type="number" name="quotation_valid_days" min="1" max="365" value="{{ settings.quotation_valid_days }}" inputmode="numeric"><span>days</span></span>
+                </label>
+                <label class="field">
+                    <span class="field-label">VAT number</span>
+                    <input type="text" name="company_vat_number" maxlength="40" value="{{ settings.company_vat_number }}">
+                </label>
+                <label class="field">
+                    <span class="field-label">CR number</span>
+                    <input type="text" name="company_cr_number" maxlength="40" value="{{ settings.company_cr_number }}">
+                </label>
+                <label class="field span-all">
+                    <span class="field-label">Terms &amp; notes on quotations</span>
+                    <textarea name="quotation_notes" rows="3" maxlength="1000" placeholder="e.g. Payment within 30 days. Delivery in 3–5 working days.">{{ settings.quotation_notes }}</textarea>
+                </label>
+            </div>
+            <div class="panel-footer"><button type="submit" class="button">Save quotation details</button></div>
+        </form>
     </div>
-</div>
+</section>
 
-<div class="admin-tab-panel" id="admin-panel-settings" role="tabpanel" data-tab="settings">
-    <div class="admin-grid">
-        <div class="card admin-section">
-            <h2>Stock &amp; Order Settings</h2>
-            <form method="post" class="form-card compact">
-                {% include "_csrf_field.html" %}
-                <input type="hidden" name="action" value="save_settings">
-
-                <label class="toggle-label">
-                    <span>
-                        <strong>Reservation Mode</strong>
-                        <span class="muted label-hint">When ON, available stock = total stock − reserved (active orders). When OFF, reserved stock is ignored and customers see the full stock quantity.</span>
-                    </span>
-                    <select name="reservation_mode">
-                        <option value="on" {% if app_settings.reservation_mode == 'on' %}selected{% endif %}>ON – Deduct reservations</option>
-                        <option value="off" {% if app_settings.reservation_mode == 'off' %}selected{% endif %}>OFF – Ignore reservations</option>
-                    </select>
-                </label>
-
-                <label class="toggle-label">
-                    <span>
-                        <strong>Allow Overselling</strong>
-                        <span class="muted label-hint">When ON, orders can be placed even if available stock is zero or insufficient. When OFF, orders are blocked if stock is insufficient.</span>
-                    </span>
-                    <select name="allow_oversell">
-                        <option value="off" {% if app_settings.allow_oversell == 'off' %}selected{% endif %}>OFF – Block orders when out of stock</option>
-                        <option value="on" {% if app_settings.allow_oversell == 'on' %}selected{% endif %}>ON – Allow orders regardless of stock</option>
-                    </select>
-                </label>
-
-                <label class="toggle-label">
-                    <span>
-                        <strong>Show Stock to Customers</strong>
-                        <span class="muted label-hint">When OFF, stock quantities and badges are hidden on the product catalogue for sales reps.</span>
-                    </span>
-                    <select name="show_stock_to_customers">
-                        <option value="on" {% if app_settings.show_stock_to_customers == 'on' %}selected{% endif %}>ON – Show stock info</option>
-                        <option value="off" {% if app_settings.show_stock_to_customers == 'off' %}selected{% endif %}>OFF – Hide stock info</option>
-                    </select>
-                </label>
-
-                <label>
-                    <strong>Low Stock Threshold</strong>
-                    <span class="muted label-hint">Products at or below this quantity show a "Low stock" warning badge. Set to 0 to disable.</span>
-                    <input type="number" name="low_stock_threshold" min="0" max="9999"
-                           value="{{ app_settings.low_stock_threshold }}">
-                </label>
-
-                <label>
-                    <strong>Currency Symbol</strong>
-                    <span class="muted label-hint">Displayed next to prices throughout the app (e.g. SAR, USD, AED). Max 10 characters.</span>
-                    <input type="text" name="currency_symbol" maxlength="10"
-                           value="{{ app_settings.currency_symbol }}">
-                </label>
-
-                <label>
-                    <strong>Credit Limit</strong>
-                    <span class="muted label-hint">Sales reps see a warning when reviewing or placing an order for a customer whose outstanding balance exceeds this amount. Set to 0 to disable.</span>
-                    <input type="number" name="credit_limit" min="0" step="0.01"
-                           value="{{ app_settings.credit_limit }}">
-                </label>
-
-                <label>
-                    <strong>VAT Rate (%)</strong>
-                    <span class="muted label-hint">Used on the subtotal/VAT/total breakdown shown on order review, confirmation, PDF exports, and quotations.</span>
-                    <input type="number" name="vat_rate" min="0" max="100" step="0.1"
-                           value="{{ app_settings.vat_rate }}">
-                </label>
-
-                <label>
-                    <strong>Salesman Discount Floor (%)</strong>
-                    <span class="muted label-hint">How far below their assigned price a salesman may discount a line item at order time, as a % of that price. 100 = no discretion (default); e.g. 90 allows up to a 10% discount. Manage each salesman's assigned price in the Salesman Pricing tab.</span>
-                    <input type="number" name="min_price_percent" min="0" max="100" step="1"
-                           value="{{ app_settings.min_price_percent }}">
-                </label>
-
-                <button type="submit" class="button">Save Settings</button>
-            </form>
-        </div>
-        <div class="card admin-section">
-            <h2>Current Values</h2>
-            <ul class="settings-summary">
-                <li><strong>Reservation mode:</strong> {{ app_settings.reservation_mode | upper }}</li>
-                <li><strong>Allow overselling:</strong> {{ app_settings.allow_oversell | upper }}</li>
-                <li><strong>Show stock:</strong> {{ app_settings.show_stock_to_customers | upper }}</li>
-                <li><strong>Low stock threshold:</strong> {{ app_settings.low_stock_threshold }}</li>
-                <li><strong>Currency:</strong> {{ app_settings.currency_symbol }}</li>
-                <li><strong>Credit limit:</strong> {{ app_settings.currency_symbol }} {{ '%.2f'|format(app_settings.credit_limit) }}{% if app_settings.credit_limit == 0 %} (disabled){% endif %}</li>
-                <li><strong>VAT rate:</strong> {{ app_settings.vat_rate }}%</li>
-                <li><strong>Salesman discount floor:</strong> {{ app_settings.min_price_percent }}%{% if app_settings.min_price_percent == 100 %} (no discretion){% endif %}</li>
-            </ul>
-        </div>
     </div>
 </div>
 
 <dialog id="reset-password-modal" class="modal modal-confirm">
     <div class="modal-surface">
         <form method="post" class="form-card reset-form">
-            {% include "_csrf_field.html" %}
+            {{ csrf() }}{{ back_to('users') }}
             <input type="hidden" name="action" value="reset_user_password">
             <input type="hidden" name="user_id" id="reset-user-id">
             <span class="confirm-icon">{{ icon('lock') }}</span>
@@ -1027,135 +1279,5 @@
     </div>
 </dialog>
 
-<script>
-(function () {
-    const resetModal = document.getElementById('reset-password-modal');
-    const resetUserIdInput = document.getElementById('reset-user-id');
-    const resetUserLabel = document.getElementById('reset-user-label');
-    const closeResetModal = document.getElementById('close-reset-modal');
-
-    const openDialog = (dialog) => {
-        if (!dialog) {
-            return;
-        }
-        if (typeof dialog.showModal === 'function') {
-            dialog.showModal();
-        } else {
-            dialog.classList.add('is-open');
-            dialog.setAttribute('open', '');
-        }
-    };
-
-    const closeDialog = (dialog) => {
-        if (!dialog) {
-            return;
-        }
-        if (typeof dialog.close === 'function') {
-            dialog.close();
-        } else {
-            dialog.classList.remove('is-open');
-            dialog.removeAttribute('open');
-        }
-    };
-
-    document.querySelectorAll('.reset-password-btn').forEach((button) => {
-        button.addEventListener('click', () => {
-            resetUserIdInput.value = button.dataset.userId;
-            resetUserLabel.textContent = `User: ${button.dataset.userName}`;
-            openDialog(resetModal);
-        });
-    });
-
-    closeResetModal.addEventListener('click', () => {
-        closeDialog(resetModal);
-    });
-
-    resetModal?.addEventListener('click', (event) => {
-        if (event.target === resetModal) {
-            closeDialog(resetModal);
-        }
-    });
-
-    const productCheckboxes = Array.from(document.querySelectorAll('.admin-row-select'));
-    const bulkDeleteBtn = document.getElementById('bulk-delete-btn');
-    const bulkSelectCount = document.getElementById('bulk-select-count');
-    const selectAllProducts = document.getElementById('select-all-products');
-    const bulkDeleteForm = document.getElementById('bulk-delete-products-form');
-
-    const updateBulkProductState = () => {
-        const checkedCount = productCheckboxes.filter((cb) => cb.checked).length;
-        if (bulkSelectCount) {
-            bulkSelectCount.textContent = `${checkedCount} selected`;
-        }
-        if (bulkDeleteBtn) {
-            bulkDeleteBtn.disabled = checkedCount === 0;
-        }
-        if (bulkDeleteForm) {
-            bulkDeleteForm.dataset.confirm =
-                `Delete ${checkedCount} selected product${checkedCount === 1 ? '' : 's'}? ` +
-                'This permanently removes them from the catalogue and cannot be undone.';
-        }
-        if (selectAllProducts) {
-            selectAllProducts.checked = checkedCount > 0 && checkedCount === productCheckboxes.length;
-            selectAllProducts.indeterminate = checkedCount > 0 && checkedCount < productCheckboxes.length;
-        }
-    };
-
-    productCheckboxes.forEach((checkbox) => {
-        checkbox.addEventListener('change', updateBulkProductState);
-    });
-
-    selectAllProducts?.addEventListener('change', () => {
-        productCheckboxes.forEach((checkbox) => {
-            checkbox.checked = selectAllProducts.checked;
-        });
-        updateBulkProductState();
-    });
-
-    updateBulkProductState();
-
-    const adminTabs = Array.from(document.querySelectorAll('.admin-tab'));
-    const adminPanels = Array.from(document.querySelectorAll('.admin-tab-panel'));
-
-    const setActiveTab = (tabId) => {
-        const targetTab = adminTabs.find((tab) => tab.dataset.tab === tabId) || adminTabs[0];
-        if (!targetTab) {
-            return;
-        }
-        const activeId = targetTab.dataset.tab;
-        adminTabs.forEach((tab) => {
-            const isActive = tab.dataset.tab === activeId;
-            tab.classList.toggle('active', isActive);
-            tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
-            tab.setAttribute('tabindex', isActive ? '0' : '-1');
-        });
-        adminPanels.forEach((panel) => {
-            const isActive = panel.dataset.tab === activeId;
-            panel.hidden = !isActive;
-            panel.classList.toggle('active', isActive);
-        });
-        // Keep the active tab visible in the scrollable tab strip (phones).
-        const bar = targetTab.parentElement;
-        if (bar && bar.scrollWidth > bar.clientWidth) {
-            const barRect = bar.getBoundingClientRect();
-            const tabRect = targetTab.getBoundingClientRect();
-            bar.scrollLeft += (tabRect.left - barRect.left) - (barRect.width - tabRect.width) / 2;
-        }
-    };
-
-    const initialTab = window.location.hash.replace('#', '') || adminTabs[0]?.dataset.tab;
-    setActiveTab(initialTab);
-
-    adminTabs.forEach((tab) => {
-        tab.addEventListener('click', () => {
-            setActiveTab(tab.dataset.tab);
-            window.history.replaceState(null, '', `#${tab.dataset.tab}`);
-        });
-    });
-
-    window.addEventListener('hashchange', () => {
-        setActiveTab(window.location.hash.replace('#', ''));
-    });
-})();
-</script>
+<script src="{{ static_url('js/admin.js') }}"></script>
 {% endblock %}

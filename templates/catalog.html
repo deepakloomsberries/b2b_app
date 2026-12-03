@@ -38,23 +38,27 @@
     </div>
 {% endif %}
 
-<section class="filters catalog-filters" aria-label="Product filters">
+<section class="filters catalog-filters card-size-{{ settings.card_size }}" aria-label="Product filters">
     <div class="rail-head">
         <h2 class="rail-title">Categories</h2>
         <button type="button" class="button small ghost rail-action" id="open-category-hierarchy">{{ icon('layers') }}<span>Browse all</span></button>
     </div>
     <div class="cat-rail category-scroll" aria-label="Categories">
         {% for category in categories %}
-            <button type="button" class="cat-card category-chip" data-category="{{ category }}">
-                <span class="cat-card-media">
-                    {% if category_images.get(category) %}
-                        <img src="{{ category_images.get(category) }}" alt="" loading="lazy" decoding="async" width="200" height="200">
-                    {% else %}
-                        <span class="cat-card-initial" aria-hidden="true">{{ category[:1] }}</span>
-                    {% endif %}
-                </span>
-                <span class="cat-card-label">{{ category }}</span>
-            </button>
+            {% if settings.category_display == 'chips' %}
+                <button type="button" class="chip category-chip" data-category="{{ category }}">{{ category }}</button>
+            {% else %}
+                <button type="button" class="cat-card category-chip" data-category="{{ category }}">
+                    <span class="cat-card-media">
+                        {% if category_images.get(category) %}
+                            <img src="{{ category_images.get(category) }}" alt="" loading="lazy" decoding="async" width="200" height="200">
+                        {% else %}
+                            <span class="cat-card-initial" aria-hidden="true">{{ category[:1] }}</span>
+                        {% endif %}
+                    </span>
+                    <span class="cat-card-label">{{ category }}</span>
+                </button>
+            {% endif %}
         {% endfor %}
     </div>
     <div class="filter-row" id="subcategory-row">
@@ -63,10 +67,11 @@
             {% for category, subs in subcategory_map|dictsort %}
                 {% for subcategory in subs|sort %}
                     {% if category in card_subcategory_parents %}
+                        {% set picture = sub_card_images.get(category ~ '||' ~ subcategory) %}
                         <button type="button" class="cat-card cat-card-sm subcategory-chip" data-subcategory="{{ subcategory }}" data-category="{{ category }}">
                             <span class="cat-card-media">
-                                {% if subcategory_images.get(subcategory) %}
-                                    <img src="{{ subcategory_images.get(subcategory) }}" alt="" loading="lazy" decoding="async" width="150" height="150">
+                                {% if picture %}
+                                    <img src="{{ picture }}" alt="" loading="lazy" decoding="async" width="150" height="150">
                                 {% else %}
                                     <span class="cat-card-initial" aria-hidden="true">{{ subcategory[:1] }}</span>
                                 {% endif %}
@@ -85,10 +90,11 @@
             {% for subcategory, subsubs in sub_subcategory_map|dictsort %}
                 {% for sub_subcategory in subsubs|sort %}
                     {% if subcategory in card_type_parents %}
+                        {% set picture = type_card_images.get(subcategory ~ '||' ~ sub_subcategory) %}
                         <button type="button" class="cat-card cat-card-xs subsubcategory-chip" data-subsubcategory="{{ sub_subcategory }}" data-subcategory="{{ subcategory }}">
                             <span class="cat-card-media">
-                                {% if sub_subcategory_images.get(sub_subcategory) %}
-                                    <img src="{{ sub_subcategory_images.get(sub_subcategory) }}" alt="" loading="lazy" decoding="async" width="124" height="124">
+                                {% if picture %}
+                                    <img src="{{ picture }}" alt="" loading="lazy" decoding="async" width="124" height="124">
                                 {% else %}
                                     <span class="cat-card-initial" aria-hidden="true">{{ sub_subcategory[:1] }}</span>
                                 {% endif %}

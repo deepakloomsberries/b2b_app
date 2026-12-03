@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{% if settings.accent and settings.accent != 'rose' %} data-accent="{{ settings.accent }}"{% endif %}>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -45,8 +45,12 @@
 
     {% if user %}
     <aside class="sidebar" aria-label="Main navigation">
-        <a class="sidebar-brand" href="{{ url_for('home') }}" aria-label="{{ brand_name }} Sales home">
-            <span class="wordmark">{{ brand_name|upper }}</span>
+        <a class="sidebar-brand{% if settings.brand_logo_url %} has-logo{% endif %}" href="{{ url_for('home') }}" aria-label="{{ brand_name }} Sales home">
+            {% if settings.brand_logo_url %}
+                <img class="brand-logo" src="{{ settings.brand_logo_url }}" alt="{{ brand_name }}">
+            {% else %}
+                <span class="wordmark">{{ brand_name|upper }}</span>
+            {% endif %}
             <small>Sales</small>
         </a>
         <a class="button wide sidebar-cta" href="{{ url_for('customers_list') }}">{{ icon('plus') }}New order</a>

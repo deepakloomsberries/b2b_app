@@ -9,6 +9,7 @@ import random
 import re
 import time
 import urllib.request
+from urllib.parse import urlparse
 from datetime import datetime, timedelta
 
 from dotenv import load_dotenv
@@ -41,7 +42,9 @@ from reportlab.platypus import (
 from werkzeug.security import check_password_hash, generate_password_hash
 from openpyxl import load_workbook
 
-from db import get_db, get_setting, init_db, now_iso, set_setting
+from db import get_db, init_db, now_iso, set_setting
+import app_settings as settings_registry
+from app_settings import load_settings
 import google_sheets
 
 load_dotenv()
@@ -59,6 +62,7 @@ if not _secret_key:
         flush=True,
     )
 app.secret_key = _secret_key
+app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024  # catalogue files and pictures
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_REFRESH_EACH_REQUEST"] = True
 app.config["SESSION_PERMANENT"] = True
@@ -287,20 +291,50 @@ def resolve_product_base_price(sku, product_row, overrides):
 
 
 def get_min_price_percent():
-    try:
-        value = float(get_setting("min_price_percent", "100"))
-    except (TypeError, ValueError):
-        value = 100.0
-    return max(0.0, min(100.0, value))
+    return load_settings()["min_price_percent"]
 
 
 def get_vat_rate():
     """VAT rate as a decimal fraction (e.g. 0.15), from the vat_rate setting (percent)."""
-    try:
-        value = float(get_setting("vat_rate", "15"))
-    except (TypeError, ValueError):
-        value = 15.0
-    return max(0.0, min(100.0, value)) / 100.0
+    return load_settings()["vat_rate"] / 100.0
+
+
+UPLOAD_IMAGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "uploads", "images")
+MAX_IMAGE_BYTES = 3 * 1024 * 1024
+_IMAGE_SIGNATURES = {
+    "jpg": (b"\xff\xd8\xff",),
+    "png": (b"\x89PNG\r\n\x1a\n",),
+    "gif": (b"GIF87a", b"GIF89a"),
+}
+
+
+def save_uploaded_image(upload, kind):
+    """Store an uploaded picture under static/uploads/images.
+
+    Only real JPEG/PNG/GIF/WebP files (checked by their first bytes, not just
+    the name) up to 3 MB are accepted, saved under a random name.
+    Returns (url, error).
+    """
+    if not upload or not upload.filename:
+        return None, None
+    data = upload.read(MAX_IMAGE_BYTES + 1)
+    if len(data) > MAX_IMAGE_BYTES:
+        return None, "Picture is too large (max 3 MB)."
+    ext = None
+    for candidate, signatures in _IMAGE_SIGNATURES.items():
+        if any(data.startswith(sig) for sig in signatures):
+            ext = candidate
+            break
+    if ext is None and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        ext = "webp"
+    if ext is None:
+        return None, "Please upload a JPG, PNG, WebP or GIF picture."
+    os.makedirs(UPLOAD_IMAGE_DIR, exist_ok=True)
+    safe_kind = re.sub(r"[^a-z]", "", kind.lower()) or "image"
+    filename = f"{safe_kind}-{secrets.token_hex(8)}.{ext}"
+    with open(os.path.join(UPLOAD_IMAGE_DIR, filename), "wb") as handle:
+        handle.write(data)
+    return f"/static/uploads/images/{filename}", None
 
 
 def static_url(filename):
@@ -321,7 +355,7 @@ app.jinja_env.globals["static_url"] = static_url
 def get_credit_warning(customer):
     """Return a warning dict if the customer's outstanding balance exceeds the
     configured credit limit, or None if the limit is disabled (0) or not exceeded."""
-    credit_limit = parse_float(get_setting("credit_limit", "0"))
+    credit_limit = load_settings()["credit_limit"]
     outstanding_balance = parse_float(customer["outstanding_balance"]) if customer else 0.0
     if credit_limit <= 0 or outstanding_balance <= credit_limit:
         return None
@@ -479,9 +513,22 @@ app.jinja_env.globals["product_parts"] = split_product_title
 app.add_template_filter(format_short_date, "short_date")
 app.add_template_filter(name_initials, "initials")
 app.jinja_env.globals["icon"] = render_icon
-# Shown in page titles, the sidebar and the login screen.
-app.jinja_env.globals["brand_name"] = os.getenv("APP_BRAND_NAME", "").strip() or "Donetella"
 app.jinja_env.globals["split_customer_code"] = split_customer_code
+
+
+@app.context_processor
+def inject_app_settings():
+    """Admin settings (and the brand name) for every template."""
+    try:
+        settings = load_settings()
+    except sqlite3.Error:
+        # e.g. the 500 page while the database is unavailable
+        settings = settings_registry.AppSettings(
+            {key: spec["default"] for key, spec in settings_registry.SETTINGS.items()}
+        )
+        settings["brand_name"] = settings_registry.default_brand_name()
+        settings["buyer_group_options"] = [("default", "Default"), ("premium", "Premium")]
+    return {"settings": settings, "brand_name": settings["brand_name"]}
 
 
 def log_audit(conn, action, entity, details=None):
@@ -649,9 +696,10 @@ def user_email_exists(email):
 
 def generate_order_number(conn):
     date_part = datetime.utcnow().strftime("%Y%m%d")
+    prefix = load_settings()["order_number_prefix"] or "ORD"
     while True:
         suffix = f"{random.randint(0, 9999):04d}"
-        order_number = f"ORD-{date_part}-{suffix}"
+        order_number = f"{prefix}-{date_part}-{suffix}"
         existing = conn.execute(
             "SELECT 1 FROM orders WHERE order_number = ?", (order_number,)
         ).fetchone()
@@ -665,7 +713,7 @@ def get_cached_catalog_data():
     if cached and now - _catalog_cache["timestamp"] < _CATALOG_CACHE_TTL:
         return cached
 
-    reservation_mode = get_setting("reservation_mode", "on") == "on"
+    reservation_mode = load_settings()["reservation_mode"]
     with get_db() as conn:
         if reservation_mode:
             ensure_reserved_stock(conn)
@@ -707,6 +755,10 @@ def get_cached_catalog_data():
     # do not appear in the catalog filters.
     subcategory_map = {}
     sub_subcategory_map = {}
+    # First product photo (in catalogue order) for each subcategory and each
+    # subcategory/type pair: shown when no picture was uploaded for them.
+    subcategory_photos = {}
+    type_photos = {}
     for product in products:
         category_name = product["category"] or ""
         subcategory_name = product["subcategory"] or ""
@@ -718,6 +770,17 @@ def get_cached_catalog_data():
             sub_subcategory_map.setdefault(subcategory_name, set()).add(
                 sub_subcategory_name
             )
+        photo = (
+            product["image_url"]
+            or product["image_url_1"]
+            or product["image_url_2"]
+            or product["image_url_3"]
+            or product["image_url_4"]
+        )
+        if photo and subcategory_name:
+            subcategory_photos.setdefault(f"{category_name}||{subcategory_name}", photo)
+            if sub_subcategory_name:
+                type_photos.setdefault(f"{subcategory_name}||{sub_subcategory_name}", photo)
 
     data = {
         "products": products,
@@ -728,6 +791,8 @@ def get_cached_catalog_data():
         "subcategory_images": subcategory_images,
         "sub_subcategory_map": sub_subcategory_map,
         "sub_subcategory_images": sub_subcategory_images,
+        "subcategory_photos": subcategory_photos,
+        "type_photos": type_photos,
     }
     _catalog_cache["timestamp"] = now
     _catalog_cache["data"] = data
@@ -946,7 +1011,7 @@ def customers_list():
             "ORDER BY c.name",
             params,
         ).fetchall()
-    credit_limit = parse_float(get_setting("credit_limit", "0"))
+    credit_limit = load_settings()["credit_limit"]
     enriched_customers = []
     for row in rows:
         customer = dict(row)
@@ -1044,8 +1109,9 @@ def catalog(customer_id):
     draft_id = request.args.get("draft_id")
     if view in {"grid", "list"}:
         set_setting("product_view", view)
+        settings_registry.invalidate()
 
-    view_setting = get_setting("product_view", "grid")
+    view_setting = load_settings()["product_view"]
     with get_db() as conn:
         customer = conn.execute(
             "SELECT * FROM customers WHERE id = ?", (customer_id,)
@@ -1078,17 +1144,39 @@ def catalog(customer_id):
         subcategory_images = cached["subcategory_images"]
         sub_subcategory_map = cached["sub_subcategory_map"]
         sub_subcategory_images = cached["sub_subcategory_images"]
-        # A level shows photo cards only where at least one option in it has
-        # a photo; otherwise compact name chips (no rows of big letter tiles).
+        cfg = load_settings()
+        # Picture for each subcategory / type card: the uploaded one, else
+        # (if the admin allows it) a photo of one of its products.
+        fallback = cfg["photo_fallback"]
+        sub_card_images = {}
+        for category, subs in subcategory_map.items():
+            for sub in subs:
+                key = f"{category}||{sub}"
+                sub_card_images[key] = subcategory_images.get(sub) or (
+                    cached["subcategory_photos"].get(key) if fallback != "off" else None
+                )
+        type_card_images = {}
+        for sub, subsubs in sub_subcategory_map.items():
+            for sub_sub in subsubs:
+                key = f"{sub}||{sub_sub}"
+                type_card_images[key] = sub_subcategory_images.get(sub_sub) or (
+                    cached["type_photos"].get(key) if fallback == "all" else None
+                )
+
+        # Photo cards or compact name chips, per level ("auto" = cards only
+        # where at least one option has a picture, so no rows of letter tiles).
+        def wants_cards(display, has_photo):
+            return display == "cards" or (display == "auto" and has_photo)
+
         card_subcategory_parents = {
             category
             for category, subs in subcategory_map.items()
-            if any(subcategory_images.get(sub) for sub in subs)
+            if wants_cards(cfg["subcategory_display"], any(sub_card_images.get(f"{category}||{s}") for s in subs))
         }
         card_type_parents = {
-            subcategory
-            for subcategory, subsubs in sub_subcategory_map.items()
-            if any(sub_subcategory_images.get(sub_sub) for sub_sub in subsubs)
+            sub
+            for sub, subsubs in sub_subcategory_map.items()
+            if wants_cards(cfg["type_display"], any(type_card_images.get(f"{sub}||{t}") for t in subsubs))
         }
         salesman_id = session.get("user", {}).get("id")
         price_overrides = get_salesman_price_overrides(conn, salesman_id)
@@ -1143,9 +1231,12 @@ def catalog(customer_id):
             ).fetchone()
 
     catalog_settings = {
-        "show_stock": get_setting("show_stock_to_customers", "on") == "on",
-        "low_stock_threshold": int(get_setting("low_stock_threshold", "5") or 5),
-        "currency_symbol": get_setting("currency_symbol", "SAR"),
+        "show_stock": load_settings()["show_stock_to_customers"],
+        "low_stock_threshold": load_settings()["low_stock_threshold"],
+        "currency_symbol": load_settings()["currency_symbol"],
+        "show_sku": load_settings()["show_sku"],
+        "show_mfr": load_settings()["show_mfr"],
+        "show_cash_price": load_settings()["show_cash_price"],
     }
     return render_template(
         "catalog.html",
@@ -1161,6 +1252,8 @@ def catalog(customer_id):
         sub_subcategory_images=sub_subcategory_images,
         card_subcategory_parents=card_subcategory_parents,
         card_type_parents=card_type_parents,
+        sub_card_images=sub_card_images,
+        type_card_images=type_card_images,
         products_json=products_json,
         view_setting=view_setting,
         draft=draft,
@@ -1242,8 +1335,8 @@ def place_order():
             flash("Customer not found.", "error")
             return redirect(url_for("home"))
 
-        reservation_on = get_setting("reservation_mode", "on") == "on"
-        allow_oversell = get_setting("allow_oversell", "off") == "on"
+        reservation_on = load_settings()["reservation_mode"]
+        allow_oversell = load_settings()["allow_oversell"]
         avail_expr = (
             "COALESCE(s.stock_qty, 0) - COALESCE(r.reserved_qty, 0)"
             if reservation_on
@@ -1416,7 +1509,7 @@ def place_order():
         customer_name=customer["name"],
         item_count=len(order_rows),
         export_warning=export_warning,
-        currency_symbol=get_setting("currency_symbol", "SAR"),
+        currency_symbol=load_settings()["currency_symbol"],
         subtotal=subtotal,
         vat_rate=vat_rate,
         vat_amount=vat_amount,
@@ -1487,7 +1580,7 @@ def review_order():
         customer=customer,
         credit_warning=get_credit_warning(customer),
         items=order_items,
-        currency_symbol=get_setting("currency_symbol", "SAR"),
+        currency_symbol=load_settings()["currency_symbol"],
         vat_rate=get_vat_rate(),
         can_edit_price=min_price_percent < 100,
     )
@@ -1927,6 +2020,7 @@ def export_orders(order_numbers, as_pdf=False):
         for index, order in enumerate(orders):
             if index:
                 story.append(PageBreak())
+            story.extend(company_header_flowables(small_style))
             story.append(Paragraph("Sales Order", title_style))
             story.append(Spacer(1, 10))
 
@@ -2020,7 +2114,7 @@ def export_orders(order_numbers, as_pdf=False):
             items_table.setStyle(
                 TableStyle(
                     [
-                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2f7")),
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f0eeeb")),
                         ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
                         ("ALIGN", (3, 1), (-1, -1), "RIGHT"),
                         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
@@ -2109,6 +2203,36 @@ def export_orders(order_numbers, as_pdf=False):
     )
 
 
+def _pdf_text(value):
+    """Plain text -> ReportLab paragraph markup (escaped, newlines kept)."""
+    return str(escape(value or "")).replace("\n", "<br/>")
+
+
+def company_header_flowables(small_style):
+    """Seller block (Admin > Settings > Documents) for the top of PDFs."""
+    cfg = load_settings()
+    name = cfg["company_name"] or cfg["brand_name"]
+    lines = [f"<font size=13><b>{_pdf_text(name)}</b></font>"]
+    if cfg["company_address"]:
+        lines.append(_pdf_text(cfg["company_address"]))
+    contact = " · ".join(part for part in (cfg["company_phone"], cfg["company_email"]) if part)
+    if contact:
+        lines.append(_pdf_text(contact))
+    ids = " · ".join(
+        part
+        for part in (
+            f"VAT No. {cfg['company_vat_number']}" if cfg["company_vat_number"] else "",
+            f"CR No. {cfg['company_cr_number']}" if cfg["company_cr_number"] else "",
+        )
+        if part
+    )
+    if ids:
+        lines.append(_pdf_text(ids))
+    style = small_style.clone("CompanyBlock")
+    style.leading = 13
+    return [Paragraph("<br/>".join(lines), style), Spacer(1, 12)]
+
+
 def build_quotation_pdf(customer, quote_items, quote_ref, vat_rate, currency_symbol):
     """Build a shareable quotation PDF (with item images) from cart items that
     have not yet been committed as an order."""
@@ -2159,10 +2283,12 @@ def build_quotation_pdf(customer, quote_items, quote_ref, vat_rate, currency_sym
         except Exception:
             return Paragraph("—", styles["BodyText"])
 
+    cfg = load_settings()
     today = datetime.utcnow()
-    valid_until = (today + timedelta(days=14)).strftime("%d %b %Y")
+    valid_until = (today + timedelta(days=cfg["quotation_valid_days"])).strftime("%d %b %Y")
 
-    story = [Paragraph("Quotation", title_style), Spacer(1, 10)]
+    story = company_header_flowables(small_style)
+    story += [Paragraph("Quotation", title_style), Spacer(1, 10)]
 
     header_table = Table(
         [
@@ -2228,7 +2354,7 @@ def build_quotation_pdf(customer, quote_items, quote_ref, vat_rate, currency_sym
     items_table.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2f7")),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f0eeeb")),
                 ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
                 ("ALIGN", (3, 1), (-1, -1), "RIGHT"),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
@@ -2272,6 +2398,10 @@ def build_quotation_pdf(customer, quote_items, quote_ref, vat_rate, currency_sym
             small_style,
         )
     )
+    if cfg["quotation_notes"]:
+        story.append(Spacer(1, 10))
+        story.append(Paragraph("<b>Terms &amp; notes</b>", small_style))
+        story.append(Paragraph(_pdf_text(cfg["quotation_notes"]), small_style))
 
     doc.build(story)
     buffer.seek(0)
@@ -2365,7 +2495,7 @@ def quotation():
         quote_items,
         quote_ref,
         get_vat_rate(),
-        get_setting("currency_symbol", "SAR"),
+        load_settings()["currency_symbol"],
     )
     return Response(
         pdf_bytes,
@@ -2473,7 +2603,7 @@ def order_items(order_number):
         "submitted_by": order["submitted_by"],
         "remarks": order["remarks"] or "",
         "vat_rate": get_vat_rate(),
-        "currency": get_setting("currency_symbol", "SAR"),
+        "currency": load_settings()["currency_symbol"],
         "download_url": url_for("download_order", order_number=order["order_number"]),
         "items": [
             {
@@ -2537,6 +2667,48 @@ def orders_bulk_action():
         return export_orders(order_list, action == "export_pdf")
     flash("Unsupported action.", "error")
     return redirect(url_for("orders_list", view=view_filter))
+
+
+# Where each Admin action lands afterwards (the section it was made from).
+ADMIN_ACTION_SECTIONS = {
+    "upload_catalogue": "catalogue",
+    "sync_stock": "catalogue",
+    "adjust_stock": "catalogue",
+    "retry_exports": "overview",
+    "add_category_image": "images",
+    "add_subcategory_image": "images",
+    "add_sub_subcategory_image": "images",
+    "delete_category_image": "images",
+    "delete_subcategory_image": "images",
+    "delete_sub_subcategory_image": "images",
+    "toggle_product_visibility": "products",
+    "bulk_delete_products": "products",
+    "set_salesman_price": "pricing",
+    "clear_salesman_price": "pricing",
+    "add_customer": "customers",
+    "update_customer": "customers",
+    "delete_customer": "customers",
+    "add_user": "users",
+    "delete_user": "users",
+    "update_user_role": "users",
+    "reset_user_password": "users",
+    "create_notification": "notifications",
+    "delete_notification": "notifications",
+    "save_settings": "settings",
+}
+_SECTION_RE = re.compile(r"^[a-z_]+(/[a-z_]+)?$")
+
+
+def admin_return_url(action):
+    """Back to the Admin section the form was sent from, keeping its filters."""
+    section = request.form.get("return_section", "").strip()
+    if not _SECTION_RE.match(section):
+        section = ADMIN_ACTION_SECTIONS.get(action, "overview")
+    base = url_for("admin")
+    referrer = urlparse(request.referrer or "")
+    if referrer.netloc == request.host and referrer.path == base and referrer.query:
+        base = f"{base}?{referrer.query}"
+    return f"{base}#{section}"
 
 
 @app.route("/admin", methods=["GET", "POST"])
@@ -2718,7 +2890,11 @@ def admin():
         elif action == "add_category_image":
             category_name = request.form.get("category_name", "").strip()
             image_url = request.form.get("category_image_url", "").strip()
-            if category_name and image_url:
+            uploaded_url, upload_error = save_uploaded_image(request.files.get("category_image_file"), "category")
+            image_url = uploaded_url or image_url
+            if upload_error:
+                warning = upload_error
+            elif category_name and image_url:
                 with get_db() as conn:
                     conn.execute(
                         "INSERT INTO categories (name, image_url) VALUES (?, ?) "
@@ -2733,7 +2909,11 @@ def admin():
             subcategory_name = request.form.get("subcategory_name", "").strip()
             category_name = request.form.get("subcategory_category", "").strip()
             image_url = request.form.get("subcategory_image_url", "").strip()
-            if subcategory_name and image_url:
+            uploaded_url, upload_error = save_uploaded_image(request.files.get("subcategory_image_file"), "subcategory")
+            image_url = uploaded_url or image_url
+            if upload_error:
+                warning = upload_error
+            elif subcategory_name and image_url:
                 with get_db() as conn:
                     conn.execute(
                         "INSERT INTO subcategories (name, category_name, image_url) VALUES (?, ?, ?) "
@@ -2748,7 +2928,11 @@ def admin():
             sub_subcategory_name = request.form.get("sub_subcategory_name", "").strip()
             parent_subcategory = request.form.get("sub_subcategory_parent", "").strip()
             image_url = request.form.get("sub_subcategory_image_url", "").strip()
-            if sub_subcategory_name and image_url:
+            uploaded_url, upload_error = save_uploaded_image(request.files.get("sub_subcategory_image_file"), "type")
+            image_url = uploaded_url or image_url
+            if upload_error:
+                warning = upload_error
+            elif sub_subcategory_name and image_url:
                 with get_db() as conn:
                     conn.execute(
                         "INSERT INTO sub_subcategories (name, subcategory_name, image_url) VALUES (?, ?, ?) "
@@ -3125,45 +3309,24 @@ def admin():
                     conn.commit()
                 message = "Password reset."
         elif action == "save_settings":
-            reservation_mode = "on" if request.form.get("reservation_mode") == "on" else "off"
-            allow_oversell = "on" if request.form.get("allow_oversell") == "on" else "off"
-            show_stock = "on" if request.form.get("show_stock_to_customers") == "on" else "off"
-            currency_symbol = request.form.get("currency_symbol", "SAR").strip() or "SAR"
-            try:
-                low_stock_threshold = max(0, int(request.form.get("low_stock_threshold", "5")))
-            except ValueError:
-                low_stock_threshold = 5
-            credit_limit = max(0.0, parse_float(request.form.get("credit_limit", "0")))
-            min_price_percent = max(0.0, min(100.0, parse_float(request.form.get("min_price_percent", "100"), default=100.0)))
-            vat_rate_percent = max(0.0, min(100.0, parse_float(request.form.get("vat_rate", "15"), default=15.0)))
+            form = request.form.to_dict()
+            logo_url, logo_error = save_uploaded_image(request.files.get("brand_logo_file"), "logo")
+            if logo_url:
+                form["brand_logo_url"] = logo_url
+            elif form.get("brand_logo_remove"):
+                form["brand_logo_url"] = ""
+            changes, errors = settings_registry.save_from_form(form)
+            if logo_error:
+                errors.append(logo_error)
             with get_db() as conn:
-                for key, val in [
-                    ("reservation_mode", reservation_mode),
-                    ("allow_oversell", allow_oversell),
-                    ("show_stock_to_customers", show_stock),
-                    ("currency_symbol", currency_symbol[:10]),
-                    ("low_stock_threshold", str(low_stock_threshold)),
-                    ("credit_limit", str(credit_limit)),
-                    ("min_price_percent", str(min_price_percent)),
-                    ("vat_rate", str(vat_rate_percent)),
-                ]:
-                    conn.execute(
-                        "INSERT INTO settings (key, value) VALUES (?, ?) "
-                        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                        (key, val),
-                    )
                 log_audit(conn, "settings_update", "settings", {
-                    "reservation_mode": reservation_mode,
-                    "allow_oversell": allow_oversell,
-                    "show_stock_to_customers": show_stock,
-                    "currency_symbol": currency_symbol,
-                    "low_stock_threshold": low_stock_threshold,
-                    "credit_limit": credit_limit,
-                    "min_price_percent": min_price_percent,
-                    "vat_rate": vat_rate_percent,
+                    key: (value if len(value) <= 120 else value[:117] + "...")
+                    for key, value in changes.items()
                 })
                 conn.commit()
-            message = "Settings saved."
+            if errors:
+                warning = "Some settings were not saved: " + " ".join(errors)
+            message = "Settings saved." if changes or not errors else None
         elif action == "set_salesman_price":
             user_id = parse_int(request.form.get("pricing_user_id"))
             sku = request.form.get("pricing_sku", "").strip()
@@ -3269,11 +3432,16 @@ def admin():
         if action:
             _catalog_cache["timestamp"] = 0
             _catalog_cache["data"] = None
+        # Post/redirect/get: refreshing the page never re-sends the form, and
+        # the admin lands back on the section they were working in.
+        if message:
+            flash(message, "success")
+        if warning:
+            flash(warning, "error")
+        return redirect(admin_return_url(action))
 
-    if warning is None:
-        creds_path = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON")
-        if not creds_path or not os.path.exists(creds_path):
-            warning = "Google service account credentials are missing. Upload .env and share sheets."
+    creds_path = os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON")
+    credentials_ok = bool(creds_path and os.path.exists(creds_path))
 
     product_query = request.args.get("q", "").strip()
     product_limit = request.args.get("limit", "50").strip()
@@ -3437,26 +3605,88 @@ def admin():
             "FROM notifications ORDER BY created_at DESC LIMIT 50"
         ).fetchall()
 
-    view_setting = get_setting("product_view", "grid")
-    app_settings = {
-        "reservation_mode": get_setting("reservation_mode", "on"),
-        "allow_oversell": get_setting("allow_oversell", "off"),
-        "show_stock_to_customers": get_setting("show_stock_to_customers", "on"),
-        "currency_symbol": get_setting("currency_symbol", "SAR"),
-        "low_stock_threshold": int(get_setting("low_stock_threshold", "5") or 5),
-        "credit_limit": parse_float(get_setting("credit_limit", "0")),
-        "min_price_percent": get_min_price_percent(),
-        "vat_rate": parse_float(get_setting("vat_rate", "15")),
+        # --- Overview figures ---------------------------------------------
+        product_counts = conn.execute(
+            "SELECT COUNT(*) AS total, "
+            "SUM(CASE WHEN is_active = 1 THEN 0 ELSE 1 END) AS hidden, "
+            "SUM(CASE WHEN is_active = 1 AND COALESCE(image_url, image_url_1, image_url_2, image_url_3, image_url_4, '') = '' "
+            "THEN 1 ELSE 0 END) AS no_photo "
+            "FROM products"
+        ).fetchone()
+        orders_month = conn.execute(
+            "SELECT COUNT(DISTINCT o.id) AS orders, COALESCE(SUM(oi.qty * oi.price_snapshot), 0) AS revenue "
+            "FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id WHERE o.created_at >= ?",
+            (month_start.isoformat(),),
+        ).fetchone()
+        failed_exports = conn.execute(
+            "SELECT COUNT(*) AS total FROM orders WHERE export_status = 'export_failed'"
+        ).fetchone()["total"]
+        last_stock_sync = conn.execute("SELECT MAX(last_synced_at) AS last FROM stock").fetchone()["last"]
+        role_counts = {
+            row["role"]: row["total"]
+            for row in conn.execute("SELECT role, COUNT(*) AS total FROM users GROUP BY role").fetchall()
+        }
+        # Products per category / subcategory / type, for the Pictures section.
+        level_counts = {"category": {}, "subcategory": {}, "type": {}}
+        for row in conn.execute(
+            "SELECT category, subcategory, sub_subcategory, COUNT(*) AS total FROM products "
+            "WHERE is_active = 1 GROUP BY category, subcategory, sub_subcategory"
+        ).fetchall():
+            for level, name in (("category", row["category"]), ("subcategory", row["subcategory"]),
+                                ("type", row["sub_subcategory"])):
+                if name:
+                    level_counts[level][name] = level_counts[level].get(name, 0) + row["total"]
+
+    cfg = load_settings()
+    catalog_data = get_cached_catalog_data()
+    # Product photo each subcategory/type would fall back to (by name).
+    sub_fallback = {}
+    for key, photo in catalog_data["subcategory_photos"].items():
+        sub_fallback.setdefault(key.split("||", 1)[1], photo)
+    type_fallback = {}
+    for key, photo in catalog_data["type_photos"].items():
+        type_fallback.setdefault(key.split("||", 1)[1], photo)
+    picture_stats = {
+        "categories": (sum(1 for c in categories if c["image_url"]), len(categories)),
+        "subcategories": (sum(1 for c in subcategories if c["image_url"]), len(subcategories)),
+        "types": (sum(1 for c in sub_subcategories if c["image_url"]), len(sub_subcategories)),
     }
+    overview = {
+        "products_total": product_counts["total"] or 0,
+        "products_hidden": product_counts["hidden"] or 0,
+        "products_no_photo": product_counts["no_photo"] or 0,
+        "buyers": len(admin_customers),
+        "users": sum(role_counts.values()),
+        "role_counts": role_counts,
+        "orders_month": orders_month["orders"] or 0,
+        "revenue_month": orders_month["revenue"] or 0,
+        "failed_exports": failed_exports,
+        "last_stock_sync": last_stock_sync,
+        "credentials_ok": credentials_ok,
+        "stock_sheet": bool(os.getenv("STOCK_SHEET_ID")),
+        "orders_sheet": bool(os.getenv("ORDERS_SHEET_ID")),
+    }
+    setup_steps = [
+        {"done": bool(cfg["company_name"] or cfg["company_address"]), "label": "Add company details for quotations",
+         "href": "#settings/documents"},
+        {"done": bool(cfg["brand_logo_url"]), "label": "Upload your logo", "href": "#settings/brand"},
+        {"done": picture_stats["categories"][0] >= picture_stats["categories"][1] > 0,
+         "label": "Give every category a picture", "href": "#images"},
+        {"done": credentials_ok, "label": "Connect Google Sheets (stock and orders)", "href": "#overview"},
+    ]
     return render_template(
         "admin.html",
-        message=message,
-        warning=warning,
-        view_setting=view_setting,
-        app_settings=app_settings,
+        accents=settings_registry.ACCENTS,
+        now_stamp=datetime.utcnow().strftime("%Y%m%d"),
         categories=categories,
         subcategories=subcategories,
         sub_subcategories=sub_subcategories,
+        level_counts=level_counts,
+        sub_fallback=sub_fallback,
+        type_fallback=type_fallback,
+        picture_stats=picture_stats,
+        overview=overview,
+        setup_steps=setup_steps,
         admin_customers=admin_customers,
         users=users,
         products=products,
@@ -3659,7 +3889,11 @@ def admin_items():
         elif action == "add_category_image":
             category_name = request.form.get("category_name", "").strip()
             image_url = request.form.get("category_image_url", "").strip()
-            if category_name and image_url:
+            uploaded_url, upload_error = save_uploaded_image(request.files.get("category_image_file"), "category")
+            image_url = uploaded_url or image_url
+            if upload_error:
+                warning = upload_error
+            elif category_name and image_url:
                 with get_db() as conn:
                     conn.execute(
                         "INSERT INTO categories (name, image_url) VALUES (?, ?) "
@@ -3698,7 +3932,11 @@ def admin_items():
             subcategory_name = request.form.get("subcategory_name", "").strip()
             category_name = request.form.get("subcategory_category", "").strip()
             image_url = request.form.get("subcategory_image_url", "").strip()
-            if subcategory_name and image_url:
+            uploaded_url, upload_error = save_uploaded_image(request.files.get("subcategory_image_file"), "subcategory")
+            image_url = uploaded_url or image_url
+            if upload_error:
+                warning = upload_error
+            elif subcategory_name and image_url:
                 with get_db() as conn:
                     conn.execute(
                         "INSERT INTO subcategories (name, category_name, image_url) VALUES (?, ?, ?) "
@@ -3737,7 +3975,11 @@ def admin_items():
             sub_subcategory_name = request.form.get("sub_subcategory_name", "").strip()
             parent_subcategory = request.form.get("sub_subcategory_parent", "").strip()
             image_url = request.form.get("sub_subcategory_image_url", "").strip()
-            if sub_subcategory_name and image_url:
+            uploaded_url, upload_error = save_uploaded_image(request.files.get("sub_subcategory_image_file"), "type")
+            image_url = uploaded_url or image_url
+            if upload_error:
+                warning = upload_error
+            elif sub_subcategory_name and image_url:
                 with get_db() as conn:
                     conn.execute(
                         "INSERT INTO sub_subcategories (name, subcategory_name, image_url) VALUES (?, ?, ?) "

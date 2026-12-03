@@ -24,9 +24,10 @@
             <label class="field">
                 <span class="field-label">Buyer group</span>
                 <select name="buyer_group">
-                    <option value="">Select buyer group</option>
-                    <option value="default">Default</option>
-                    <option value="premium">Premium</option>
+                    <option value="">Select group</option>
+                    {% for value, label in settings.buyer_group_options %}
+                        <option value="{{ value }}">{{ label }}</option>
+                    {% endfor %}
                 </select>
             </label>
             <label class="field">
@@ -50,7 +51,7 @@
             <div class="field phone-field">
                 <span class="field-label">Phone number <span class="req">*</span></span>
                 <div class="phone-inputs">
-                    <input type="text" name="phone_code" value="+966" aria-label="Country code" inputmode="tel" class="phone-code">
+                    <input type="text" name="phone_code" value="{{ settings.default_phone_code }}" aria-label="Country code" inputmode="tel" class="phone-code">
                     <input type="tel" name="phone" aria-label="Phone number" placeholder="5X XXX XXXX" autocomplete="tel-national">
                 </div>
             </div>
@@ -81,7 +82,7 @@
             </label>
             <label class="field">
                 <span class="field-label">Country <span class="req">*</span></span>
-                <input type="text" name="country" value="Saudi Arabia" autocomplete="country-name">
+                <input type="text" name="country" value="{{ settings.default_country }}" autocomplete="country-name">
             </label>
             <label class="field">
                 <span class="field-label">Zip code</span>

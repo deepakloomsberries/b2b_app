@@ -48,7 +48,7 @@ Edit `.env` and set at minimum:
 | `ADMIN_USERNAME` | Username for the initial admin account (default: `admin`) |
 | `ADMIN_PASSWORD` | Password for the initial admin account. **Required** — set before first run |
 
-Optional: `APP_BRAND_NAME` changes the brand shown in the sidebar, page titles and login screen (default: `Donetella`).
+Optional: `APP_BRAND_NAME` sets the default brand name (default: `Donetella`). Most things — brand name, logo, accent colour, catalogue display, VAT, currency, order number prefix, buyer defaults and the company details printed on quotations — can be changed later in **Admin › Settings** without touching the server.
 
 Google Sheets variables are only needed if you use the stock sync or order export features.
 

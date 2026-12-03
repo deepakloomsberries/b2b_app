@@ -2,6 +2,9 @@
    details sheet and the sticky cart bar. */
 const _settings = window.appSettings || {};
 const SHOW_STOCK = _settings.show_stock !== false;
+const SHOW_SKU = _settings.show_sku !== false;
+const SHOW_MFR = _settings.show_mfr !== false;
+const SHOW_CASH = _settings.show_cash_price !== false;
 const LOW_STOCK_THRESHOLD = typeof _settings.low_stock_threshold === 'number'
     ? _settings.low_stock_threshold
     : 5;
@@ -507,6 +510,7 @@ const createProductCard = (product) => {
     const priceBase = product.price ?? product.price_credit ?? 0;
     const priceCash = product.price_cash ?? priceBase;
     const showCashPrice =
+        SHOW_CASH &&
         priceCash !== null &&
         priceCash !== undefined &&
         Math.abs(parseFloat(priceCash) - parseFloat(priceBase || 0)) >= 0.005;
@@ -548,10 +552,10 @@ const createProductCard = (product) => {
                 ${brand ? `<div class="product-brand">${escapeHtml(brand)}</div>` : ''}
                 <div class="product-title" title="${escapeHtml(fullTitle)}">${escapeHtml(name)}</div>
                 ${details ? `<div class="product-details">${escapeHtml(details)}</div>` : ''}
-                <div class="product-codes">
-                    <span class="product-sku">SKU ${escapeHtml(product.sku || '')}</span>
-                    ${mfr ? `<span class="product-mfr">MFR ${escapeHtml(mfr)}</span>` : ''}
-                </div>
+                ${SHOW_SKU || (SHOW_MFR && mfr) ? `<div class="product-codes">
+                    ${SHOW_SKU ? `<span class="product-sku">SKU ${escapeHtml(product.sku || '')}</span>` : ''}
+                    ${SHOW_MFR && mfr ? `<span class="product-mfr">MFR ${escapeHtml(mfr)}</span>` : ''}
+                </div>` : ''}
             </div>
             <div class="product-buy">
                 <div class="product-price-row">
@@ -1028,7 +1032,7 @@ function openPdp(card) {
     pdpDetails.hidden = !details;
     pdpDetails.textContent = details;
     pdpPrice.textContent = `${CURRENCY} ${formatMoney(basePrice)}`;
-    const showCash = Math.abs(cashPrice - basePrice) >= 0.005;
+    const showCash = SHOW_CASH && Math.abs(cashPrice - basePrice) >= 0.005;
     pdpCash.hidden = !showCash;
     pdpCash.textContent = showCash ? `Cash price ${CURRENCY} ${formatMoney(cashPrice)}` : '';
     pdpSku.textContent = card.dataset.sku;

@@ -8,18 +8,22 @@
     <section class="auth-brand" aria-hidden="true">
         <div class="auth-brand-inner">
             <span class="wordmark auth-wordmark">{{ brand_name|upper }}</span>
-            {% if brand_name|lower == 'donetella' %}<span class="auth-wordmark-ar" lang="ar" dir="rtl">دونتيلا</span>{% endif %}
+            {% if settings.brand_name_ar %}<span class="auth-wordmark-ar" lang="ar" dir="rtl">{{ settings.brand_name_ar }}</span>{% endif %}
             <span class="auth-rule"></span>
-            <p class="auth-tagline">Sales ordering for the {{ brand_name }} team.</p>
+            <p class="auth-tagline">{{ settings.brand_tagline or ('Sales ordering for the ' ~ brand_name ~ ' team.') }}</p>
         </div>
     </section>
 
     <section class="auth-main">
         <div class="auth-card">
-            <div class="auth-logo">
-                <span class="wordmark">{{ brand_name|upper }}</span>
-                <small>Sales</small>
-            </div>
+            {% if settings.brand_logo_url %}
+                <img class="auth-card-logo" src="{{ settings.brand_logo_url }}" alt="{{ brand_name }}">
+            {% else %}
+                <div class="auth-logo">
+                    <span class="wordmark">{{ brand_name|upper }}</span>
+                    <small>Sales</small>
+                </div>
+            {% endif %}
             <h1>Sign in</h1>
             <p class="auth-lead">Use your username or email and your password.</p>
 
