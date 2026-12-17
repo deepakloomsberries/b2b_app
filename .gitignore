@@ -1,5 +1,6 @@
 # Environment & secrets
 .env
+.secret_key
 *.json
 !sample_data/*.json
 
@@ -26,6 +27,8 @@ Thumbs.db
 
 # Uploads / generated files
 static/uploads/
+backups/
+image_cache/
 
 # Logs
 *.log

@@ -72,3 +72,22 @@ def test_plain_user_cannot_access_admin_panel(client, db):
     login(client, username="salesuser", password="Salespass123!")
     response = client.get("/admin", follow_redirects=True)
     assert b"Admin access required" in response.data
+
+
+def test_orders_page_shows_management_controls_only_to_managers(client, db):
+    _create_user(db, "salesuser", "user", "Salespass123!")
+    _seed_order(db)
+
+    login(client, username="salesuser", password="Salespass123!")
+    html = client.get("/orders?view=history").data.decode()
+    assert "ORD-1" in html
+    assert 'id="bulk-form"' not in html
+    assert 'name="order_status"' not in html
+    assert 'name="assigned_user_id"' not in html
+
+    client.get("/logout")
+    login(client)
+    html = client.get("/orders?view=history").data.decode()
+    assert 'id="bulk-form"' in html
+    assert 'name="order_status"' in html
+    assert 'name="assigned_user_id"' in html

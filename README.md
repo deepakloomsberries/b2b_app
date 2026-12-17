@@ -18,6 +18,15 @@ A self-hosted B2B order capture app built with Flask, SQLite, and optional Googl
 - Up to 4 product images per SKU
 - Customer visit marking and location fields
 - PWA support (installable on mobile)
+- Buyer page: order history, usual products, repeat last order, call / WhatsApp / directions
+- Order PDF to share, and a confirmation page that is safe to refresh
+- Admin > Settings: brand, catalogue display, time zone, currency, VAT, order rules, document details
+- Admin > Insights: sales by day/week/month, top products, buyers, categories and salesmen
+- My account: every user can change their own password (other devices are signed out)
+- Optional: salesmen see only their own orders (Admin > Settings > Orders)
+- Devices stay signed in for 30 days after they were last used (1 to 90 days, Admin > Settings > Signing in)
+- Fast on mobile data: phones get small copies of catalogue pictures (made once, kept in `image_cache/` beside the database) and keep them, keep CSS/JS between visits, and start loading a page as soon as a link is touched. `IMAGE_THUMBNAILS=off` serves original pictures only
+- Automatic daily database backup (last 14 kept in `backups/` beside the database; `AUTO_BACKUP=off` disables)
 
 ## Setup
 
@@ -44,9 +53,13 @@ Edit `.env` and set at minimum:
 
 | Variable | Description |
 |---|---|
-| `FLASK_SECRET_KEY` | Long random string for session signing. Generate with `python -c "import secrets; print(secrets.token_hex(32))"` |
+| `FLASK_SECRET_KEY` | Long random string that signs login cookies. Generate with `python -c "import secrets; print(secrets.token_hex(32))"`. If it is left out, the app creates one on first start and keeps it in a private `.secret_key` file beside the database, so sign-ins survive restarts either way |
 | `ADMIN_USERNAME` | Username for the initial admin account (default: `admin`) |
 | `ADMIN_PASSWORD` | Password for the initial admin account. **Required** — set before first run |
+
+Optional: `APP_BRAND_NAME` sets the default brand name (default: `Donetella`). Most things — brand name, logo, accent colour, catalogue display, VAT, currency, order number prefix, buyer defaults and the company details printed on quotations — can be changed later in **Admin › Settings** without touching the server.
+
+The Donetella logo ships with the app (`static/brand/`) and is used in the sidebar, on the login screen, on PDFs and as the app icon until another logo is uploaded in **Admin › Settings › Brand** (or the brand name is changed).
 
 Google Sheets variables are only needed if you use the stock sync or order export features.
 

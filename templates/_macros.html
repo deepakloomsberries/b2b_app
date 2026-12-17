@@ -1,0 +1,38 @@
+{#- Shared page chrome. Import with: {% from "_macros.html" import page_header with context %} -#}
+
+{% macro notification_bell() -%}
+<button class="icon-button notification-toggle" type="button" aria-label="Notifications" aria-haspopup="true" aria-expanded="false" aria-controls="notification-panel">
+    {{ icon('bell') }}
+    <span class="notification-badge" hidden>0</span>
+</button>
+{%- endmacro %}
+
+{#- Sticky app bar on phones, title row on desktop.
+    back:     URL for the back arrow (omit for top-level pages)
+    subtitle: optional muted line under the title
+    bell:     show the notification bell (default on)
+    Actions go in the {% call %} body and render to the right of the title. -#}
+{% macro page_header(title, subtitle=None, back=None, back_label="Back", bell=True, cls="") -%}
+<header class="page-header{% if cls %} {{ cls }}{% endif %}">
+    {% if back %}
+        <a class="icon-button page-back" href="{{ back }}" aria-label="{{ back_label }}">{{ icon('arrow-left') }}</a>
+    {% endif %}
+    <div class="page-heading">
+        <h1 class="page-title">{{ title }}</h1>
+        {% if subtitle %}<p class="page-subtitle">{{ subtitle }}</p>{% endif %}
+    </div>
+    <div class="page-actions">
+        {% if caller is defined %}{{ caller() }}{% endif %}
+        {% if bell %}{{ notification_bell() }}{% endif %}
+    </div>
+</header>
+{%- endmacro %}
+
+{% macro empty_state(title, text=None, icon_name="inbox") -%}
+<div class="empty-state">
+    <span class="empty-icon">{{ icon(icon_name) }}</span>
+    <strong>{{ title }}</strong>
+    {% if text %}<span>{{ text }}</span>{% endif %}
+    {% if caller is defined %}{{ caller() }}{% endif %}
+</div>
+{%- endmacro %}

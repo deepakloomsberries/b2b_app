@@ -1,20 +1,74 @@
 {% extends "base.html" %}
 
+{% block title %}Login · {{ brand_name }} Sales{% endblock %}
+{% block body_class %}auth-page{% endblock %}
+
 {% block content %}
-<div class="login-card">
-    <h1>Login</h1>
-    <p>Sign in with your username or email.</p>
-    <form method="post" class="form-card">
-        {% include "_csrf_field.html" %}
-        <label>
-            Username or Email
-            <input type="text" name="username" required>
-        </label>
-        <label>
-            Password
-            <input type="password" name="password" required>
-        </label>
-        <button type="submit" class="button">Login</button>
-    </form>
+<div class="auth-layout">
+    <section class="auth-brand" aria-hidden="true">
+        <div class="auth-brand-inner">
+            {% if builtin_logo %}
+                <img class="auth-brand-logo" src="{{ static_url('brand/donetella-logo-white.svg') }}" alt="" width="360" height="153">
+            {% else %}
+                <span class="wordmark auth-wordmark">{{ brand_name|upper }}</span>
+            {% endif %}
+            {% if settings.brand_name_ar %}<span class="auth-wordmark-ar" lang="ar" dir="rtl">{{ settings.brand_name_ar }}</span>{% endif %}
+            <span class="auth-rule"></span>
+            <p class="auth-tagline">{{ settings.brand_tagline or ('Sales ordering for the ' ~ brand_name ~ ' team.') }}</p>
+        </div>
+    </section>
+
+    <section class="auth-main">
+        <div class="auth-card">
+            {% if settings.brand_logo_url %}
+                <img class="auth-card-logo" src="{{ settings.brand_logo_url }}" alt="{{ brand_name }}">
+            {% elif builtin_logo %}
+                <img class="auth-card-logo auth-card-logo-builtin" src="{{ static_url('brand/donetella-logo.svg') }}" alt="{{ brand_name }} — Feel the Luxury" width="180" height="77">
+            {% else %}
+                <div class="auth-logo">
+                    <span class="wordmark">{{ brand_name|upper }}</span>
+                    <small>Sales</small>
+                </div>
+            {% endif %}
+            <h1>Sign in</h1>
+            <p class="auth-lead">Use your username or email and your password.</p>
+
+            <form method="post" class="auth-form">
+                {% include "_csrf_field.html" %}
+                <label class="field">
+                    <span class="field-label">Username or email</span>
+                    <span class="input-icon">
+                        {{ icon('user') }}
+                        <input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+                    </span>
+                </label>
+                <label class="field">
+                    <span class="field-label">Password</span>
+                    <span class="input-icon has-action">
+                        {{ icon('lock') }}
+                        <input type="password" name="password" id="login-password" autocomplete="current-password" required>
+                        <button type="button" class="icon-button small input-action" id="toggle-password" aria-label="Show password" aria-pressed="false">{{ icon('eye') }}</button>
+                    </span>
+                </label>
+                <button type="submit" class="button large wide">Login</button>
+            </form>
+        </div>
+        <p class="auth-foot">Forgot your password? Ask your admin to reset it.</p>
+    </section>
 </div>
+
+<script>
+    (function () {
+        const input = document.getElementById('login-password');
+        const toggle = document.getElementById('toggle-password');
+        toggle?.addEventListener('click', () => {
+            const show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            toggle.setAttribute('aria-pressed', String(show));
+            toggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+            toggle.querySelector('use')?.setAttribute('href', show ? '#i-eye-off' : '#i-eye');
+            input.focus();
+        });
+    })();
+</script>
 {% endblock %}

@@ -6,6 +6,10 @@ import pytest
 
 def extract_csrf(html):
     match = re.search(r'name="csrf_token" value="([^"]+)"', html)
+    if not match:
+        # Pages without forms still expose the session token in the
+        # <meta name="csrf-token"> tag that the app's fetch() calls use.
+        match = re.search(r'<meta name="csrf-token" content="([^"]+)"', html)
     return match.group(1) if match else None
 
 
@@ -18,6 +22,9 @@ def app_module(tmp_path, monkeypatch):
     monkeypatch.setenv("ADMIN_USERNAME", "admin")
     monkeypatch.setenv("ADMIN_PASSWORD", "Adminpass123!")
     monkeypatch.delenv("GOOGLE_SERVICE_ACCOUNT_JSON", raising=False)
+    monkeypatch.setenv("AUTO_BACKUP", "off")  # tests that need it turn it on
+    monkeypatch.setenv("IMAGE_WARMUP", "off")  # no background picture work during tests
+    monkeypatch.setenv("IMAGE_CACHE_DIR", str(tmp_path / "image_cache"))
 
     import app as appmod
 

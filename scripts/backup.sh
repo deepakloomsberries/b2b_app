@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # Back up the irreplaceable, un-versioned parts of a deployment before an
-# update: the SQLite database, the .env file, and the Google service-account
-# JSON credentials. The application code itself lives in git and is not backed
+# update: the SQLite database, the .env file, the Google service-account
+# JSON credentials and pictures uploaded from Admin. The application code itself lives in git and is not backed
 # up here.
 #
 # Usage:
@@ -65,6 +65,12 @@ for f in *.json; do
     echo "  credentials: $f"
 done
 shopt -u nullglob
+
+# --- Uploaded pictures (Admin > Pictures, logo) ------------------------------
+if [ -d static/uploads ]; then
+    cp -a static/uploads "$DEST/uploads"
+    echo "  uploaded pictures: static/uploads ($(find static/uploads -type f | wc -l) files)"
+fi
 
 # --- Record git state so you know exactly what to roll back to -------------
 git rev-parse HEAD > "$DEST/GIT_HEAD.txt" 2>/dev/null \

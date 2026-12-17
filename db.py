@@ -236,6 +236,18 @@ def init_db(db_path=None):
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_drafts_customer ON drafts(customer_id)"
         )
+        # Order lists, buyer history and reports join and filter on these.
+        for name, target in (
+            ("idx_orders_customer", "orders(customer_id)"),
+            ("idx_orders_created", "orders(created_at)"),
+            ("idx_orders_status", "orders(order_status)"),
+            ("idx_orders_submitted_by", "orders(submitted_by)"),
+            ("idx_order_items_order", "order_items(order_id)"),
+            ("idx_order_items_sku", "order_items(sku)"),
+            ("idx_audit_created", "audit_logs(created_at)"),
+            ("idx_notifications_created", "notifications(created_at)"),
+        ):
+            conn.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {target}")
         conn.commit()
 
 
