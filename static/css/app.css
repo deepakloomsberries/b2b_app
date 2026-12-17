@@ -9751,3 +9751,29 @@ a.rank-name:hover {
         overflow: hidden;
     }
 }
+
+/* ---- Built-in Donetella logo (used until another logo is uploaded) ---- */
+.brand-logo.brand-wordmark {
+    width: 150px;
+    height: auto;
+    max-height: none;
+}
+
+.auth-card-logo.auth-card-logo-builtin {
+    width: 170px;
+    height: auto;
+    max-height: none;
+}
+
+.auth-brand-logo {
+    display: block;
+    width: clamp(260px, 26vw, 380px);
+    height: auto;
+}
+
+@media (min-width: 960px) {
+    /* The dark brand panel already shows the logo on wide screens. */
+    .auth-card-logo.auth-card-logo-builtin {
+        display: none;
+    }
+}

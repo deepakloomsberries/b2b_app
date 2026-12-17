@@ -8,7 +8,7 @@
 //  * With no connection at all, a clear "You're offline" page is shown.
 // Pages, order data and downloads are never stored: they always come fresh
 // from the server.
-const STATIC_CACHE = 'b2b-order-app-v5';
+const STATIC_CACHE = 'b2b-order-app-v6';
 const IMAGE_CACHE = 'b2b-pictures-v1';
 const IMAGE_CACHE_LIMIT = 1500;
 const PREFETCH_TTL = 15000;

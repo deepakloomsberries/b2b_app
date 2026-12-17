@@ -1286,7 +1286,7 @@
                     <span class="field-label">Logo</span>
                     <div class="logo-picker">
                         <span class="logo-preview" id="logo-preview">
-                            {% if settings.brand_logo_url %}<img src="{{ settings.brand_logo_url }}" alt="Current logo">{% else %}<span class="wordmark">{{ brand_name|upper }}</span>{% endif %}
+                            {% if settings.brand_logo_url %}<img src="{{ settings.brand_logo_url }}" alt="Current logo">{% elif builtin_logo %}<img src="{{ static_url('brand/donetella-logo.svg') }}" alt="Built-in Donetella logo">{% else %}<span class="wordmark">{{ brand_name|upper }}</span>{% endif %}
                         </span>
                         <div class="logo-picker-controls">
                             <label class="file-drop small">
@@ -1300,7 +1300,7 @@
                             {% endif %}
                         </div>
                     </div>
-                    <span class="field-hint">A wide logo on a transparent or white background works best. Without a logo, the brand name is shown.</span>
+                    <span class="field-hint">A wide logo on a transparent or white background works best. Without one, the built-in Donetella logo is used (or the brand name, if you change it).</span>
                 </div>
                 <div class="field span-all">
                     <span class="field-label">Accent colour</span>
