@@ -7,7 +7,11 @@
 <div class="auth-layout">
     <section class="auth-brand" aria-hidden="true">
         <div class="auth-brand-inner">
-            <span class="wordmark auth-wordmark">{{ brand_name|upper }}</span>
+            {% if builtin_logo %}
+                <img class="auth-brand-logo" src="{{ static_url('brand/donetella-logo-white.svg') }}" alt="" width="360" height="153">
+            {% else %}
+                <span class="wordmark auth-wordmark">{{ brand_name|upper }}</span>
+            {% endif %}
             {% if settings.brand_name_ar %}<span class="auth-wordmark-ar" lang="ar" dir="rtl">{{ settings.brand_name_ar }}</span>{% endif %}
             <span class="auth-rule"></span>
             <p class="auth-tagline">{{ settings.brand_tagline or ('Sales ordering for the ' ~ brand_name ~ ' team.') }}</p>
@@ -18,6 +22,8 @@
         <div class="auth-card">
             {% if settings.brand_logo_url %}
                 <img class="auth-card-logo" src="{{ settings.brand_logo_url }}" alt="{{ brand_name }}">
+            {% elif builtin_logo %}
+                <img class="auth-card-logo auth-card-logo-builtin" src="{{ static_url('brand/donetella-logo.svg') }}" alt="{{ brand_name }} — Feel the Luxury" width="180" height="77">
             {% else %}
                 <div class="auth-logo">
                     <span class="wordmark">{{ brand_name|upper }}</span>

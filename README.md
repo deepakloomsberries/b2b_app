@@ -59,6 +59,8 @@ Edit `.env` and set at minimum:
 
 Optional: `APP_BRAND_NAME` sets the default brand name (default: `Donetella`). Most things — brand name, logo, accent colour, catalogue display, VAT, currency, order number prefix, buyer defaults and the company details printed on quotations — can be changed later in **Admin › Settings** without touching the server.
 
+The Donetella logo ships with the app (`static/brand/`) and is used in the sidebar, on the login screen, on PDFs and as the app icon until another logo is uploaded in **Admin › Settings › Brand** (or the brand name is changed).
+
 Google Sheets variables are only needed if you use the stock sync or order export features.
 
 ### 4. Run the app

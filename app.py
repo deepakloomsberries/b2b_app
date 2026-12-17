@@ -29,9 +29,11 @@ from flask import (
     url_for,
 )
 from reportlab.lib import colors
+from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import inch
+from reportlab.lib.utils import ImageReader
 from reportlab.platypus import (
     Image,
     PageBreak,
@@ -893,6 +895,18 @@ app.jinja_env.globals["icon"] = render_icon
 app.jinja_env.globals["split_customer_code"] = split_customer_code
 
 
+BUILTIN_LOGO_BRAND = "donetella"
+BUILTIN_LOGO_PNG = os.path.join(app.root_path, "static", "brand", "donetella-logo.png")
+
+
+def uses_builtin_logo(settings):
+    """The bundled Donetella logo stands in when no logo has been uploaded
+    and the brand name is still Donetella."""
+    return not settings["brand_logo_url"] and (
+        (settings["brand_name"] or "").strip().lower() == BUILTIN_LOGO_BRAND
+    )
+
+
 @app.context_processor
 def inject_app_settings():
     """Admin settings (and the brand name) for every template."""
@@ -906,7 +920,11 @@ def inject_app_settings():
         settings["brand_name"] = settings_registry.default_brand_name()
         settings["buyer_group_options"] = [("default", "Default"), ("premium", "Premium")]
         settings["catalog_version"] = "0"
-    return {"settings": settings, "brand_name": settings["brand_name"]}
+    return {
+        "settings": settings,
+        "brand_name": settings["brand_name"],
+        "builtin_logo": uses_builtin_logo(settings),
+    }
 
 
 def log_audit(conn, action, entity, details=None):
@@ -2861,7 +2879,47 @@ def company_header_flowables(small_style):
         lines.append(_pdf_text(ids))
     style = small_style.clone("CompanyBlock")
     style.leading = 13
-    return [Paragraph("<br/>".join(lines), style), Spacer(1, 12)]
+    logo = _pdf_logo(cfg)
+    if logo is None:
+        return [Paragraph("<br/>".join(lines), style), Spacer(1, 12)]
+    style.alignment = TA_RIGHT
+    header = Table([[logo, Paragraph("<br/>".join(lines), style)]], colWidths=[2.6 * inch, 4.9 * inch])
+    header.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ("LINEBELOW", (0, 0), (-1, 0), 1, colors.HexColor("#373435")),
+            ]
+        )
+    )
+    return [header, Spacer(1, 12)]
+
+
+def _pdf_logo(cfg, max_width=1.6 * inch, max_height=0.8 * inch):
+    """The brand logo for PDF headers: the bundled Donetella logo, or an
+    uploaded one stored under static/. None when there is no usable logo."""
+    if uses_builtin_logo(cfg):
+        path = BUILTIN_LOGO_PNG
+    else:
+        url = (cfg["brand_logo_url"] or "").split("?", 1)[0]
+        if not url.startswith("/static/"):
+            return None
+        static_root = os.path.realpath(app.static_folder)
+        path = os.path.realpath(os.path.join(static_root, url[len("/static/"):]))
+        if not path.startswith(static_root + os.sep):
+            return None
+    try:
+        reader = ImageReader(path)
+        width, height = reader.getSize()
+        scale = min(max_width / width, max_height / height)
+        logo = Image(path, width=width * scale, height=height * scale)
+    except Exception:
+        return None
+    logo.hAlign = "LEFT"
+    return logo
 
 
 def build_quotation_pdf(customer, quote_items, quote_ref, vat_rate, currency_symbol):
@@ -4689,7 +4747,7 @@ def admin():
     setup_steps = [
         {"done": bool(cfg["company_name"] or cfg["company_address"]), "label": "Add company details for quotations",
          "href": "#settings/documents"},
-        {"done": bool(cfg["brand_logo_url"]), "label": "Upload your logo", "href": "#settings/brand"},
+        {"done": bool(cfg["brand_logo_url"]) or uses_builtin_logo(cfg), "label": "Upload your logo", "href": "#settings/brand"},
         {"done": picture_stats["categories"][0] >= picture_stats["categories"][1] > 0,
          "label": "Give every category a picture", "href": "#images"},
         {"done": credentials_ok, "label": "Connect Google Sheets (stock and orders)", "href": "#overview"},

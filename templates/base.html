@@ -57,9 +57,11 @@
 
     {% if user %}
     <aside class="sidebar" aria-label="Main navigation">
-        <a class="sidebar-brand{% if settings.brand_logo_url %} has-logo{% endif %}" href="{{ url_for('home') }}" aria-label="{{ brand_name }} Sales home">
+        <a class="sidebar-brand{% if settings.brand_logo_url or builtin_logo %} has-logo{% endif %}" href="{{ url_for('home') }}" aria-label="{{ brand_name }} Sales home">
             {% if settings.brand_logo_url %}
                 <img class="brand-logo" src="{{ settings.brand_logo_url }}" alt="{{ brand_name }}">
+            {% elif builtin_logo %}
+                <img class="brand-logo brand-wordmark" src="{{ static_url('brand/donetella-wordmark.svg') }}" alt="{{ brand_name }}" width="150" height="20">
             {% else %}
                 <span class="wordmark">{{ brand_name|upper }}</span>
             {% endif %}
